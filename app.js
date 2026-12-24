@@ -380,11 +380,17 @@ $("back").onclick = leave;
 
 /* ---------- camera ---------- */
 let openingCam = false, camOp = 0, pickingFile = false, pickTimer = 0, loadingFile = false;
+function baseConstraints() {
+  const isVid = st.mode === "video";
+  return isVid
+    ? { width: { ideal: st.vidRes === 720 ? 1280 : 1920 }, height: { ideal: st.vidRes === 720 ? 720 : 1080 }, frameRate: { ideal: st.fps } }
+    : { width: { ideal: 1920 }, height: { ideal: 1440 } };
+}
 async function openCamera(device) {
   if (rec) return;
   clearSource(); const mine = token, op = ++camOp; openingCam = true; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
   if (!navigator.mediaDevices?.getUserMedia) { if (op === camOp) openingCam = false; toast(""); return noCam("The camera only works on a secure (https) address."); }
-  const size = st.mode === "video" ? { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: st.fps } } : { width: { ideal: 1920 }, height: { ideal: 1440 } };
+  const size = baseConstraints();
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
     stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
@@ -972,12 +978,14 @@ function syncVidSpecUI() {
   document.querySelectorAll("#setFps button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.fps === st.fps));
 }
 function applyFps() {
-  const t = stream?.getVideoTracks?.()[0];
-  if (t?.applyConstraints) t.applyConstraints({ frameRate: { ideal: st.mode === "video" ? st.fps : 30 } }).catch(() => { });
+  if (typeof camPush === "function" && hw.track) {
+    camPush().then(() => { fitKey = ""; fed = []; dirty = true; });
+  }
 }
 function setVidRes(v) {
   if (![720, 1080].includes(v)) return;
   st.vidRes = v; try { localStorage.vidRes = v; } catch { }
+  if (st.mode === "video") applyFps();
   syncVidSpecUI();
 }
 function setFps(v) {
@@ -1120,6 +1128,13 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 18,
+    label: "v1.0.18",
+    items: [
+      ["Fixed iOS video blur on FPS switch:", "Toggling 60 ↔ 24 fps or 720p ↔ 1080p now preserves full HD resolution and continuous autofocus instead of dropping to VGA on iPhone."]
+    ]
+  },
   {
     build: 17,
     label: "v1.0.17",

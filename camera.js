@@ -4,7 +4,9 @@
 /* ---------- hardware controls, only where the phone's browser offers them ---------- */
 const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1, zMin: 1, zMax: 1 };
 async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again = true; return true; } hw.busy = true; let ok = true;
-  do { hw.again = false; const t = hw.track, want = { ...hw.cons }; try { await t.applyConstraints({ advanced: [want] });
+  do { hw.again = false; const t = hw.track, want = { ...hw.cons };
+    const cons = { ...baseConstraints(), ...(Object.keys(want).length ? { advanced: [want] } : {}) };
+    try { await t.applyConstraints(cons);
       if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = Math.max(hw.zMin, Math.min(hw.zMax, (got ?? want.zoom) / hw.unit)); }
     } catch (e) { console.warn(e); ok = false; if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = got ? got / hw.unit : 1; } } } while (hw.again);
   hw.busy = false; dirty = true; return ok; }
