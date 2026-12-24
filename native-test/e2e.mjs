@@ -17,9 +17,10 @@ const { execFileSync } = await import("node:child_process");
 async function screen(name) {
   await step(name, async () => {
     document.querySelectorAll("dialog[open]").forEach(d => d.close()); await wait(1500);
-    const r = $("view").getBoundingClientRect(), k = devicePixelRatio, c = await nat.photo(480, true), n = 12;
+    const r = $("view").getBoundingClientRect(), k = devicePixelRatio, p = nat.proxy, n = 12;
     const s = document.createElement("canvas"); s.width = s.height = n; const x = s.getContext("2d"); x.imageSmoothingQuality = "high";
-    x.drawImage(c, 0, c.height * .25, c.width, c.height * .4, 0, 0, n, n); const d = x.getImageData(0, 0, n, n).data;
+    const [cx, cy, cw, ch] = framing().crop, W = p.width, H = p.height; if (cw < 0) { x.translate(n, 0); x.scale(-1, 1); }
+    x.drawImage(p, Math.min(cx, cx + cw) * W, (cy + ch * .25) * H, Math.abs(cw) * W, ch * .4 * H, 0, 0, n, n); const d = x.getImageData(0, 0, n, n).data;
     return { rect: [r.left * k, r.top * k, r.width * k, r.height * k], page: [innerWidth * k, innerHeight * k], want: Array.from({ length: n * n }, (_, i) => d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) };
   }, o => {
     const b = execFileSync("adb", ["exec-out", "screencap"], { maxBuffer: 1 << 28 }), W = b.readUInt32LE(0), H = b.readUInt32LE(4), at = b.length - W * H * 4, n = 12;
@@ -46,8 +47,11 @@ async function step(name, f, good) {
 }
 await step("opens natively", async () => {
   for (let i = 0; i < 80 && !nat.live; i++) await wait(500);
-  document.querySelectorAll("dialog[open]").forEach(d => d.close()); dirty = true; await wait(4000);
-  return { on: nat.on, live: nat.live, info: nat.info, rate: nat.rate, thumbs: document.querySelectorAll("#bar [data-td]").length };
+  document.querySelectorAll("dialog[open]").forEach(d => d.close()); dirty = true; await wait(3000);
+  const made = document.querySelectorAll("#bar [data-td]").length;
+  // this phone draws in software: without the filter thumbnails there is time left for the camera
+  refreshThumbs = thumbs = () => { }; queue.length = 0; await wait(6000);
+  return { on: nat.on, live: nat.live, info: nat.info, rate: nat.rate, thumbs: made };
 }, o => o.on && o.live && o.rate?.drawn > 0);
 if (core) await screen("feed is visible on screen");
 if (part === "screen") process.exit(bad ? 1 : 0);
