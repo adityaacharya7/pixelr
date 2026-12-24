@@ -2,5 +2,12 @@
 .env
 .env.*
 node_modules/
+www/
 .DS_Store
 Thumbs.db
+*.apk
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/

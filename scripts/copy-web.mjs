@@ -1,0 +1,34 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const root = process.cwd();
+const out = path.join(root, "www");
+
+const files = [
+  "index.html",
+  "style.css",
+  "effects.js",
+  "looks.js",
+  "films.js",
+  "packs.js",
+  "sfx.js",
+  "app.js",
+  "mp4.js",
+  "gallery.js",
+  "camera.js",
+  "sw.js",
+  "manifest.webmanifest",
+  "pixelr-180.png",
+  "pixelr-192.png",
+  "pixelr-512.png"
+];
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+for (const f of files) {
+  fs.copyFileSync(path.join(root, f), path.join(out, f));
+}
+
+fs.cpSync(path.join(root, "fonts"), path.join(out, "fonts"), { recursive: true });
+console.log(`Copied ${files.length} files + fonts/ into www/`);

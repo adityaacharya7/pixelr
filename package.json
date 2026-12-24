@@ -1,0 +1,17 @@
+{
+  "name": "pixelr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pixelr — Tactile Y2K digicam and pixel-art camera",
+  "scripts": {
+    "web:copy": "node scripts/copy-web.mjs",
+    "cap:sync": "npm run web:copy && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.2.0",
+    "@capacitor/core": "^7.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.2.0"
+  }
+}

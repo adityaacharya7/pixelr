@@ -1,1 +1,9 @@
 README.md
+android
+www
+scripts
+.github
+package.json
+package-lock.json
+capacitor.config.json
+node_modules
