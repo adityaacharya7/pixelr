@@ -9,7 +9,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 
 ## Features
 
-- **130+ Live WebGL2 Looks:** Digicam, Film, Nostalgia, Aesthetic, Modes, Retro, Minecraft Blocks (including custom `.zip` / `.mcpack` / `.jar` texture packs), Letters, and Print.
+- **150+ Live WebGL2 Looks:** Digicam, Film, Movies, Nostalgia, Aesthetic, Modes, Retro, Minecraft Blocks (including custom `.zip` / `.mcpack` / `.jar` texture packs), Letters, and Print.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
 - **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).
 - **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, your name, optional GPS/manual location, and capture timestamp.

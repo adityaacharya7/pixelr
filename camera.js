@@ -85,7 +85,9 @@ function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); i
 /* ---------- touch: tap to focus, pinch to zoom, drag to move, swipe to change, hold to compare ---------- */
 const fingers = new Map(); let g = null, lastTap = { at: 0, x: 0, y: 0 }, focusLiveUntil = 0; const stageEl = $("stage");
 const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
-function syncExpFill() { const pct = Math.max(0, Math.min(100, ((st.meter - 0.45) / (1.85 - 0.45)) * 100)); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
+// st.meter is a gamma, so a smaller number is a brighter picture; the bar fills up as it gets brighter
+const expPct = () => Math.max(0, Math.min(100, ((1.85 - st.meter) / (1.85 - 0.45)) * 100));
+function syncExpFill() { const pct = expPct(); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
 stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false);
   // a first finger means none were down: forget any touch the phone never told us had ended
   if (e.isPrimary && fingers.size) { fingers.clear(); clearTimeout(g?.hold); g = null; st.peek = false; $("peekBadge").hidden = true; }
@@ -96,13 +98,13 @@ addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) retu
   if (g.pinch && fingers.size === 2) return pinch(); if (g.pinch) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
   if (Math.hypot(dx, dy) > 12 && !st.peek) {
     clearTimeout(g.hold); g.moved = true; touched = performance.now();
-    // Vertical drag after tap-to-focus adjusts viewfinder exposure
+    // Vertical drag after tap-to-focus adjusts viewfinder exposure: up is brighter, down is darker
     if (st.screen === "camera" && (g.expDrag || (performance.now() < focusLiveUntil && Math.abs(dy) > Math.abs(dx) * 1.35))) {
       g.expDrag = g.used = true;
-      st.meter = Math.max(0.45, Math.min(1.85, g.meter0 - dy / 220));
+      st.meter = Math.max(0.45, Math.min(1.85, g.meter0 + dy / 220));
       focusLiveUntil = performance.now() + 3500;
       $("focus").classList.add("exp-drag");
-      syncExpFill(); sfx.dial(((st.meter - 0.45) / 1.4) * 100);
+      syncExpFill(); sfx.dial(expPct());
       clearTimeout(meterT); meterT = setTimeout(() => { st.meter = 1; }, 16000);
       dirty = true; return;
     }

@@ -134,6 +134,7 @@
       <label class="set-row"><span>Camera sounds</span><input type="checkbox" role="switch" class="sw" id="setSfx"></label>
       <label class="set-row"><span>Haptic feedback</span><input type="checkbox" role="switch" class="sw" id="setHaptics"></label>
       <label class="set-row"><span>Mirror front selfies</span><input type="checkbox" role="switch" class="sw" id="setMirror"></label>
+      <label class="set-row"><span>Open each pix after shooting</span><input type="checkbox" role="switch" class="sw" id="setReview"></label>
       <label class="set-row"><span>Horizon level</span><input type="checkbox" role="switch" class="sw" id="setLevel"></label>
       <div class="set-stack">
         <span class="set-lbl">Photo quality</span>
@@ -167,6 +168,11 @@
           <button type="button" data-fps="60" aria-pressed="true">60 fps</button>
         </div>
       </div>
+    </section>
+    <section class="set-group" id="setSteady" hidden>
+      <h3>Stabilization</h3>
+      <label class="set-row"><span>Steady lens (OIS) <small id="setOisNote"></small></span><input type="checkbox" role="switch" class="sw" id="setOis" aria-describedby="setOisNote"></label>
+      <label class="set-row"><span>Steady video (EIS) <small id="setEisNote"></small></span><input type="checkbox" role="switch" class="sw" id="setEis" aria-describedby="setEisNote"></label>
     </section>
     <section class="set-group">
       <h3>Storage &amp; Prints</h3>

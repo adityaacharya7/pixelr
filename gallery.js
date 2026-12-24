@@ -55,8 +55,14 @@ async function keep(blob, name) { const video = blob.type.startsWith("video"); l
   await galRun("readwrite", (m, d) => { m.put(item); d.put(blob, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
 /* every finished pix or video comes through here */
 let lastName = "", nth = 1;
-async function finish(blob, name) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
-  blob = await mended(blob); let item = null; try { item = await keep(blob, name); } catch (e) { console.warn(e); }
+// open: true shows it, false leaves it on the gallery button, and without it videos, booth strips and edits show unless Auto-save is on
+async function finish(blob, name, open) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
+  blob = await mended(blob); let item = null, card = null;
+  // a pix is shown right away and stored behind it
+  if ((open ?? !autoSave) && !blob.type.startsWith("video")) { show(blob, name); card = shown; }
+  try { item = await keep(blob, name); } catch (e) { console.warn(e); }
+  if (card) { if (shown === card) { card.item = item; $("rDel").hidden = !item; } if (!autoSave && (shown !== card || item)) return; }
+  if (open === false && item) { const b = $("galBtn"); b.classList.remove("got"); void b.offsetWidth; b.classList.add("got"); }
   if (autoSave) {
     const outBlob = (!blob.type.startsWith("video") && typeof wmFrame === "string" && wmFrame !== "none")
       ? await stampWatermark(blob, item?.id || Date.now(), wmFrame).catch(() => blob)
@@ -65,7 +71,9 @@ async function finish(blob, name) { if (name === lastName) name = name.replace(/
     toast(ok ? (item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.") : (item ? "Couldn't save to your phone. Kept in Pixelr gallery." : "Couldn't save this one. Check storage permissions."), 2400);
     if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return;
   }
-  show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
+  // nothing opened, so say where it went the first few times. One that couldn't be stored is always shown, or it would be lost
+  if (open === false && item) { let n = 9; try { n = +localStorage.quietHints || 0; if (n < 3) localStorage.quietHints = n + 1; } catch { } if (n < 3) toast("Kept in Pixelr. Tap the gallery button to save or share it.", 2600); dirty = true; return; }
+  if (!card) show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
 async function saveFile(f) {
   if (nativeApp) { try { return await nativeSave(f); } catch (e) { console.warn(e); return false; } }
   const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true;
@@ -89,7 +97,7 @@ function cancelGalOpen() { galOpenSeq++; }
 async function galOpen(n) { const i = items[n]; if (!i) return; const seq = ++galOpenSeq; try { const f = await galFile(i); if (seq !== galOpenSeq) return; show(f, i.name, i, n); } catch (e) { if (seq !== galOpenSeq) return; console.warn(e); toast("That one couldn't be opened."); } }
 function galStop() { picked = null; for (const b of $("galGrid").children) b.removeAttribute("aria-pressed"); galBar(); }
 
-$("galBtn").onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); syncVolumeShutter(); $("galGrid").scrollTop = 0; };
+$("galBtn").onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.pop(); picked = null; if (saving) await Promise.race([saves, wait(4000)]); await galDraw(); if ($("gal").open) return; $("gal").showModal(); syncVolumeShutter(); $("galGrid").scrollTop = 0; };
 $("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { cancelGalOpen(); galStop(); urls.forEach(u => URL.revokeObjectURL(u)); urls = []; $("galGrid").replaceChildren(); syncVolumeShutter(); dirty = true; };
 $("galSelect").onclick = () => { sfx.click(); if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
 $("galShare").onclick = async () => {

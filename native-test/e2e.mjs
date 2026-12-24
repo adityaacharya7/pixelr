@@ -69,7 +69,7 @@ if (looks) await step("all looks match the web version", async () => {
   choose(FX[0]); return { looks: done, of: todo.length, average: +(sum / done).toFixed(3), worst: +worst.toFixed(3), low };
 }, o => o.looks > 9 && o.average > .9 && o.low.length < 8);
 if (looks && !core) process.exit(bad ? 1 : 0);
-await step("photo", async () => { await photo(); await wait(1500); const b = await createImageBitmap(out); const r = { size: [b.width, b.height], bytes: out.size, name: out.name, still: nat.lastPhoto, shown: $("result").open }; $("result").close(); return r; },
+await step("photo", async () => { st.review = true; await photo(); await wait(1500); const b = await createImageBitmap(out); const r = { size: [b.width, b.height], bytes: out.size, name: out.name, still: nat.lastPhoto, shown: $("result").open }; $("result").close(); return r; },
   o => o.shown && o.size[0] > 700 && o.still !== "live");
 await step("zoom, focus and exposure", async () => { zoomTo(2); for (let i = 0; i < 24 && hw.zoom < 1.9; i++) await wait(500); const z = hw.zoom; const r = $("view").getBoundingClientRect(); focusAt(r.left + r.width / 2, r.top + r.height / 3); await wait(800); zoomTo(1); for (let i = 0; i < 24 && hw.zoom > 1; i++) await wait(500); return { lensAt2: z, back: hw.zoom, knobs: hwKnobs().length }; }, o => o.back === 1 && o.lensAt2 > 1.9);
 await step("video with sound", async () => {

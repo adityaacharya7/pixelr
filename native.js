@@ -5,8 +5,9 @@
 const nat = (() => {
   const P = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.NativeCamera : null;
   const proxy = document.createElement("canvas"), pcx = proxy.getContext("2d");
-  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, maxFps: 60, cameras: 2, open: async () => null };
+  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, eisOk: true, maxFps: 60, cameras: 2, open: async () => null };
   if (!P) return N;
+  const shutters = [];
   let listening = false, firstFrame = null, lastSpec = "", cfg = "", sentCtl = {}, facing = "user", thumbsAt = 0;
   const ids = new Map(), sent = new Set(), store = new Map();
 
@@ -65,7 +66,7 @@ const nat = (() => {
   function listen() {
     if (listening) return; listening = true;
     P.addListener("proxy", async m => {
-      if (m.camera != null) N.rate = { camera: m.camera, drawn: m.drawn };
+      if (m.camera != null) N.rate = { camera: m.camera, drawn: m.drawn, steady: m.steady, eis: !!m.eis };
       if (!N.on) return; const s = N.track;
       try { const im = new Image(); im.src = "data:image/jpeg;base64," + m.jpeg; await im.decode(); if (s !== N.track || !N.on) return;
         if (proxy.width !== im.width || proxy.height !== im.height) { proxy.width = im.width; proxy.height = im.height; }
@@ -75,14 +76,24 @@ const nat = (() => {
     P.addListener("failure", m => { console.error("native camera: " + m.message); N.fault = String(m.message).slice(0, 160); lastSpec = ""; });
     // Android threw the graphics away while the app was in the background
     P.addListener("reset", () => { sent.clear(); lastSpec = ""; if (N.on && !rec) openCamera(); });
+    // the camera has the shot; drawing and encoding carry on without holding up the next one
+    P.addListener("taken", () => shutters.shift()?.());
     P.addListener("recordError", () => { if (rec?.native) { rec.failed = true; rec.stop(); } });
   }
 
-  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60) });
+  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois });
+  // a phone that can't start its camera with steadying on still gets a camera
   async function start(want) {
+    try { await begin(want); }
+    catch (e) {
+      if (!want.steady || !N.on || /superseded/i.test(e.message) || e.code === "NotAllowedError" || e.code === "NotFoundError") throw e;
+      console.warn(e); N.eisOk = false; toast("Steady video doesn't work on this camera, so it's off.", 3200); await begin({ ...want, steady: false });
+    }
+  }
+  async function begin(want) {
     lastSpec = ""; N.live = false; sentCtl = {}; cfg = JSON.stringify(want);
     let late; const seen = new Promise((ok, no) => { firstFrame = ok; late = no; });
-    N.info = await P.open(want); N.maxFps = N.info.maxFps; N.cameras = N.info.cameras;
+    N.info = await P.open(want); N.maxFps = N.info.maxFps; N.cameras = N.info.cameras; if (typeof syncSteadyUI === "function") syncSteadyUI();
     // counted from here, so answering the permission question slowly doesn't look like a broken camera
     const timer = setTimeout(() => late(Error("no picture from the camera")), 6000);
     try { await seen; } finally { clearTimeout(timer); } firstFrame = null;
@@ -119,7 +130,7 @@ const nat = (() => {
   /** Opens the camera, or returns null to use the browser's camera instead. */
   N.open = async size => {
     if (!N.ok) return null;
-    facing = st.facing; listen(); const t = N.track = makeTrack(); N.on = true; document.documentElement.classList.add("nat-cam");
+    if (facing !== st.facing) N.eisOk = true; facing = st.facing; listen(); const t = N.track = makeTrack(); N.on = true; document.documentElement.classList.add("nat-cam");
     try { await start(wants(size)); }
     catch (e) {
       if (N.track !== t) return { getTracks: () => [], getVideoTracks: () => [] }; // a newer request took over; the caller drops this one
@@ -134,6 +145,13 @@ const nat = (() => {
   N.photo = async (long, live = false) => {
     const r = await P.photo({ live, spec: N.spec(paintArgs({ long })) }), im = new Image(); im.src = "data:image/jpeg;base64," + r.jpeg; await im.decode();
     const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; c.getContext("2d").drawImage(im, 0, 0); N.lastPhoto = r.from; return c;
+  };
+  // for one pix after another: taken settles when the next shot can start, done is the finished JPEG
+  N.shoot = long => {
+    let go; const taken = new Promise(r => go = r); shutters.push(go);
+    const done = (async () => { const r = await P.photo({ live: false, quality: 94, spec: N.spec(paintArgs({ long })) }); N.lastPhoto = r.from; return (await fetch("data:image/jpeg;base64," + r.jpeg)).blob(); })();
+    done.catch(() => { }).finally(() => { const i = shutters.indexOf(go); if (i >= 0) shutters.splice(i, 1); go(); });
+    return { taken, done };
   };
   N.mic = async () => { const { granted } = await P.mic(); if (!granted) throw Error("denied"); return { getTracks: () => [], getAudioTracks: () => [] }; };
 

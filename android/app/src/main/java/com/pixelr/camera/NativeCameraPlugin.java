@@ -7,9 +7,12 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.media.MediaRecorder;
 import android.opengl.GLSurfaceView;
 import android.os.Build;
@@ -27,6 +30,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.camera.camera2.interop.Camera2CameraControl;
 import androidx.camera.camera2.interop.Camera2CameraInfo;
+import androidx.camera.camera2.interop.Camera2Interop;
 import androidx.camera.camera2.interop.CaptureRequestOptions;
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import androidx.camera.core.Camera;
@@ -91,6 +95,10 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     private ImageCapture stills;
     private int session;
     private long rateAt;
+    /** What the camera says about its steadying lens: -1 has none (or not known yet), 0 off, 1 on. */
+    private volatile int steady = -1;
+    /** Whether the camera says it is steadying the picture electronically right now. */
+    private volatile boolean eisOn;
     private MediaRecorder recorder;
     private Surface recorderSurface;
     private File recording;
@@ -166,6 +174,45 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             .setResolutionStrategy(new ResolutionStrategy(new Size(w, h), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build();
     }
 
+    /** Whether this camera's lens can move to cancel hand shake (optical stabilisation). */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static boolean hasSteadyLens(CameraInfo info) {
+        try {
+            int[] modes = Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
+            if (modes != null) for (int m : modes) if (m == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON) return true;
+        } catch (RuntimeException e) { Log.w(TAG, "stabilisation", e); }
+        return false;
+    }
+
+    /** The best electronic stabilisation this camera offers for what we draw, or 0. The preview kind is made for pictures shown on screen, which is where our recordings come from. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static int videoSteadying(CameraInfo info) {
+        int best = 0;
+        try {
+            int[] modes = Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
+            if (modes != null) for (int m : modes) if (m == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON || m == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION) best = Math.max(best, m);
+        } catch (RuntimeException e) { Log.w(TAG, "stabilisation", e); }
+        return best;
+    }
+
+    /** Set on the use cases themselves, so changing the manual controls later doesn't drop it. Android advises against forcing both kinds: with eis on, the lens is left to the phone, unless the person turned it off. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void steady(Preview.Builder preview, ImageCapture.Builder photo, boolean ois, boolean wantOis, int eis) {
+        int lens = wantOis ? CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON : CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF;
+        if (ois && photo != null) new Camera2Interop.Extender<>(photo).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
+        Camera2Interop.Extender<Preview> x = new Camera2Interop.Extender<>(preview);
+        if (eis > 0) x.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eis);
+        if (ois && (eis == 0 || !wantOis)) x.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
+        x.setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback() {
+                @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, @NonNull TotalCaptureResult r) {
+                    Integer mode = r.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE);
+                    if (ois && mode != null) steady = mode == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON ? 1 : 0;
+                    Integer video = r.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE);
+                    eisOn = video != null && video != CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+                }
+            });
+    }
+
     private void bind(PluginCall call, int mine) {
         boolean front = "user".equals(call.getString("facing")), video = Boolean.TRUE.equals(call.getBoolean("video", false));
         int w = call.getInt("width", 1920), h = call.getInt("height", 1440), fps = call.getInt("fps", 60);
@@ -178,6 +225,12 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         int turn = turn();
         Preview.Builder b = new Preview.Builder().setResolutionSelector(size(w, h)).setTargetRotation(turn);
         if (range != null) b.setTargetFrameRate(range);
+        ImageCapture.Builder stillBuilder = video ? null : new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(size(2560, 1920)).setTargetRotation(turn).setJpegQuality(97);
+        steady = -1; eisOn = false;
+        final int eis = videoSteadying(found.get(0));
+        final boolean ois = hasSteadyLens(found.get(0));
+        steady(b, stillBuilder, ois, !Boolean.FALSE.equals(call.getBoolean("ois", true)), video && Boolean.TRUE.equals(call.getBoolean("steady", false)) ? eis : 0);
         Preview preview = b.build();
         engine.paceTo = fps < 30 && range != null && range.getUpper() > fps + 1 ? fps : 0;
         final boolean isFront = front, both = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos).size() > 0 && CameraSelector.DEFAULT_BACK_CAMERA.filter(infos).size() > 0;
@@ -189,13 +242,12 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             ui.post(() -> {
                 if (mine != session || camera == null) { call.reject("superseded", "Superseded"); return; }
                 JSObject o = describe(request.getResolution(), isFront);
-                o.put("fps", range == null ? 30 : Math.min(fps, range.getUpper())); o.put("maxFps", top == null ? 30 : top.getUpper()); o.put("cameras", both ? 2 : 1);
+                o.put("fps", range == null ? 30 : Math.min(fps, range.getUpper())); o.put("maxFps", top == null ? 30 : top.getUpper()); o.put("cameras", both ? 2 : 1); o.put("eis", eis > 0); o.put("ois", ois);
                 Log.i(TAG, "OPEN " + o);
                 call.resolve(o);
             });
         });
-        ImageCapture photo = video ? null : new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(size(2560, 1920)).setTargetRotation(turn).setJpegQuality(97).build();
+        ImageCapture photo = stillBuilder == null ? null : stillBuilder.build();
         try {
             if (photo == null) camera = provider.bindToLifecycle(getActivity(), selector, preview);
             else {
@@ -378,6 +430,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             ui.postDelayed(() -> { if (once.compareAndSet(false, true)) { Log.w(TAG, "still timed out"); finish(call, s, null); } }, 4000);
             stills.takePicture(worker, new ImageCapture.OnImageCapturedCallback() {
                 @Override public void onCaptureSuccess(@NonNull ImageProxy image) {
+                    notifyListeners("taken", new JSObject());
                     Bitmap bmp = null;
                     try (ImageProxy i = image) {
                         ByteBuffer b = i.getPlanes()[0].getBuffer(); byte[] jpeg = new byte[b.remaining()]; b.get(jpeg);
@@ -397,7 +450,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             try {
                 Bitmap done = engine.picture(s, still);
                 worker.execute(() -> {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream(); done.compress(Bitmap.CompressFormat.JPEG, 97, out); done.recycle();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(); done.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 97), out); done.recycle();
                     JSObject o = new JSObject(); o.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
                     o.put("from", still == null ? "live" : still.getWidth() + "x" + still.getHeight()); call.resolve(o);
                 });
@@ -499,7 +552,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             if (now - rateAt > 1_000_000_000L) {
                 double s = (now - rateAt) / 1e9; rateAt = now;
                 int cam = (int) Math.round(engine.cameraFrames.getAndSet(0) / s), drawn = (int) Math.round(engine.drawnFrames.getAndSet(0) / s);
-                o.put("camera", cam); o.put("drawn", drawn); Log.i(TAG, "CAMERA " + cam + " DRAWN " + drawn);
+                o.put("camera", cam); o.put("drawn", drawn); o.put("steady", steady); o.put("eis", eisOn); Log.i(TAG, "CAMERA " + cam + " DRAWN " + drawn + " OIS " + steady + " EIS " + eisOn);
             }
             notifyListeners("proxy", o);
         });

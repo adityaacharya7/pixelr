@@ -1937,3 +1937,25 @@ body:not([data-screen="camera"]) #brand,
     animation: none !important;
   }
 }
+
+.set-row small {
+  display: block;
+  color: var(--ink-dim, #9aa6b5);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* a new pix landing on the gallery button */
+@keyframes got {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+#galBtn.got {
+  animation: got 260ms var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  #galBtn.got {
+    animation: none;
+  }
+}

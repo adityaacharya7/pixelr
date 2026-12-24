@@ -39,6 +39,62 @@ FX.push(
   film("ortho", "Ortho 1920s", { mono: [.03, .55, .42], lift: [.05, .045, .035], hi: [.98, .965, .92], gam: [.86, .86, .86], con: .5, grain: .10, vig: .4 }),
 );
 
+/* ---------- movies ----------
+   Colour grades in the spirit of well-known films. dark, mid and light are the colours the picture is pulled towards at each
+   brightness, by tone; keep protects warm things (skin, lamps) from that pull, and red makes true reds stand out. */
+const MOVIE = `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.+PR[6].w*u),b=S(p,14.*u),w=S(p,34.*u);float y=L(b),m=clamp((k.r-k.b)*2.2,0.,1.)*smoothstep(-.02,.08,k.r-k.g),r=clamp((k.r-max(k.g,k.b)*1.6)*4.,0.,1.);k+=(L(k)-y)*PR[6].y;
+  k=max(k*PR[0].rgb*PR[3].w,0.);float g=max(0.,k.g-max(k.r,k.b)),c=max(0.,k.b-max(k.r,k.g));k+=g*PR[7].x*vec3(.9,-.1,-.25)+c*PR[7].y*vec3(-.1,.6,-.1);
+  k=pow(clamp(k,0.,1.),vec3(PR[6].z));float a=PR[0].w;k=a>0.?mix(k,smoothstep(0.,1.,k),a):mix(k,.5+(k-.5)*.6,-a);k=clamp(mix(vec3(L(k)),k,PR[2].w),0.,1.);
+  float l=L(k);
+  vec3 t=l<.5?mix(PR[1].rgb,PR[2].rgb,smoothstep(0.,1.,l*2.)):mix(PR[2].rgb,PR[3].rgb,smoothstep(0.,1.,l*2.-1.));
+  vec3 z=k;k=mix(k,t,PR[1].w*(1.-PR[6].x*m));k=mix(k,clamp(z*vec3(.94,.72,.70)+vec3(0.,.02,.02),0.,1.),r*PR[5].w);
+  k=1.-(1.-clamp(k,0.,1.))*(1.-PR[5].rgb*PR[4].z*(smoothstep(.45,1.,y)*.6+smoothstep(.4,1.,L(w))*.4));k=mix(k,PR[2].rgb*.55+.12,PR[4].w*(1.-l));
+  k+=(vn(p/u*1.5+fract(T*.37)*50.)-.5)*PR[4].x*(.6+1.6*l*(1.-l));${VIG("PR[4].y")}return k;}`;
+const movie = (id, name, o) => { const { wb = [1, 1, 1], con = .3, dark, mid, light, tone = .4, sat = 1, gain = 1, grain = .05, vig = .35, bloom = .15, fade = 0, glow = [1, .9, .8], red = 0, keep = .4, crisp = 0, gam = 1, soft = 0, green = 0, blue = 0 } = o;
+  return { id: "mv_" + id, name, cat: "Movies", code: MOVIE, p: [...wb, con, ...dark, tone, ...mid, sat, ...light, gain, grain, vig, bloom, fade, ...glow, red, keep, crisp, gam, soft, green, blue, 0, 0] }; };
+FX.push(
+  // sodium-orange dust storm
+  movie("br2049", "Blade Runner 2049", { wb: [1.12, .96, .74], con: .2, dark: [.10, .035, .01], mid: [.80, .37, .06], light: [1, .80, .38], tone: .74, sat: .8, gain: 1.05, bloom: .3, glow: [1, .55, .15], fade: .12, keep: 0, vig: .3 }),
+  // teal night, amber street light
+  movie("drive", "Drive", { con: .5, dark: [.0, .035, .07], mid: [.20, .37, .42], light: [1, .80, .46], tone: .5, sat: 1.1, bloom: .25, glow: [1, .62, .25], keep: .65, vig: .55, blue: .5, green: .4 }),
+  // blue smoke and tungsten
+  movie("bladerunner", "Blade Runner", { wb: [.94, 1, 1.08], con: .35, dark: [.01, .04, .075], mid: [.17, .38, .47], light: [.96, .86, .62], tone: .56, sat: .85, bloom: .42, glow: [.65, .85, 1], fade: .16, grain: .10, keep: .5, soft: .8, vig: .55 }),
+  // glossy magenta against electric blue
+  movie("neondemon", "The Neon Demon", { con: .45, dark: [.03, .01, .17], mid: [.70, .10, .52], light: [1, .74, .90], tone: .6, sat: 1.25, bloom: .4, glow: [1, .25, .75], keep: .1, vig: .45, grain: .02 }),
+  // blood-red corridors
+  movie("godforgives", "Only God Forgives", { wb: [1.1, .92, .95], con: .6, dark: [.025, .0, .055], mid: [.66, .05, .07], light: [1, .58, .30], tone: .68, sat: 1.15, bloom: .3, glow: [1, .12, .10], keep: .05, vig: .75, grain: .04 }),
+  // crimson and violet haze, heavy grain
+  movie("mandy", "Mandy", { wb: [1.1, .9, 1.02], con: .25, dark: [.08, .0, .10], mid: [.72, .10, .27], light: [1, .56, .50], tone: .64, sat: 1.2, bloom: .55, glow: [1, .15, .35], fade: .16, grain: .17, soft: 1.6, keep: 0, vig: .6 }),
+  // cool cyan city, soft pink signs
+  movie("ghost", "Ghost in the Shell", { wb: [.93, 1.01, 1.08], con: .3, dark: [.02, .055, .10], mid: [.25, .48, .56], light: [.93, .95, 1], tone: .42, sat: 1.05, bloom: .35, glow: [.95, .5, .85], fade: .06, keep: .45, blue: .7, vig: .35, grain: .03 }),
+  // black and ice blue with orange sparks
+  movie("tron", "TRON: Legacy", { wb: [.92, 1, 1.12], con: .75, dark: [.0, .012, .03], mid: [.06, .33, .46], light: [.80, .99, 1], tone: .72, sat: 1, bloom: .4, glow: [.25, .85, 1], keep: .6, vig: .65, grain: .02, crisp: .2 }),
+  // cold steel blue, hot pink edges
+  movie("atomic", "Atomic Blonde", { wb: [.92, .98, 1.12], con: .55, dark: [.02, .02, .11], mid: [.27, .36, .60], light: [.97, .90, 1], tone: .48, sat: 1, bloom: .3, glow: [.95, .25, .75], keep: .3, red: .3, crisp: .25, vig: .5 }),
+  // sickly green tubes, wide-angle nights
+  movie("fallenangels", "Fallen Angels", { wb: [1, 1.05, .86], con: .5, dark: [.0, .05, .045], mid: [.33, .45, .22], light: [1, .93, .55], tone: .5, sat: 1.2, bloom: .35, glow: [.75, 1, .4], grain: .16, keep: .5, red: .35, soft: .9, vig: .8 }),
+  // silver-black rain, dirty yellow
+  movie("se7en", "Se7en", { wb: [1.02, 1, .90], con: .85, dark: [.018, .022, .012], mid: [.33, .31, .21], light: [.90, .84, .63], tone: .55, sat: .6, gain: .93, bloom: .05, grain: .11, keep: .3, crisp: .4, vig: .8 }),
+  // bleached desert under a pale sky
+  movie("sicario", "Sicario", { wb: [1.04, 1, .92], con: .3, dark: [.045, .04, .04], mid: [.50, .43, .32], light: [.98, .93, .80], tone: .45, sat: .72, gain: 1.04, bloom: .1, glow: [1, .9, .7], keep: .2, green: .8, crisp: .3, vig: .25, grain: .035 }),
+  // city at 3am: green-gold lamps, deep blue
+  movie("nightcrawler", "Nightcrawler", { con: .5, dark: [.005, .03, .065], mid: [.35, .37, .28], light: [1, .87, .50], tone: .46, sat: 1.12, bloom: .28, glow: [1, .75, .3], keep: .55, green: .3, blue: .3, crisp: .25, vig: .5 }),
+  // frozen steel and pale yellow
+  movie("dragontattoo", "Dragon Tattoo", { wb: [.95, 1, 1.04], con: .45, dark: [.02, .03, .04], mid: [.33, .39, .41], light: [.90, .93, .87], tone: .55, sat: .55, gain: .97, bloom: .08, keep: .3, crisp: .35, vig: .5, grain: .04 }),
+  // green code
+  movie("matrix", "The Matrix", { wb: [.90, 1.08, .88], con: .6, dark: [.0, .035, .015], mid: [.21, .42, .24], light: [.82, 1, .78], tone: .56, sat: .75, bloom: .15, glow: [.6, 1, .6], keep: .3, crisp: .25, vig: .55, grain: .06 }),
+  // sugar-pink hotel
+  movie("budapest", "The Grand Budapest Hotel", { wb: [1.06, .98, .97], con: -.1, dark: [.30, .12, .17], mid: [.84, .52, .52], light: [1, .91, .82], tone: .42, sat: 1.1, gain: 1.08, gam: .86, bloom: .15, glow: [1, .8, .8], keep: .3, red: .3, fade: .08, vig: .12, grain: .025 }),
+  // painted deserts, impossible blue
+  movie("fall", "The Fall", { wb: [1.04, 1, .98], con: .5, dark: [.02, .01, .06], mid: [.52, .38, .28], light: [1, .93, .78], tone: .16, sat: 1.38, bloom: .1, keep: .6, red: .55, blue: .25, green: .3, crisp: .25, vig: .3, grain: .02 }),
+  // red wallpaper, lamplight, green shade
+  movie("moodforlove", "In the Mood for Love", { wb: [1.10, .97, .80], con: .55, dark: [.035, .025, .012], mid: [.50, .24, .11], light: [1, .81, .46], tone: .48, sat: 1.22, gain: .97, bloom: .28, glow: [1, .55, .2], keep: .35, red: .7, soft: .7, vig: .75, grain: .08 }),
+  // one colour at a time: scarlet silk
+  movie("hero", "Hero", { wb: [1.08, .97, .92], con: .5, dark: [.05, .0, .005], mid: [.68, .14, .08], light: [1, .87, .70], tone: .42, sat: 1.2, bloom: .15, glow: [1, .6, .4], keep: .25, red: .9, green: 1.1, vig: .35, grain: .025 }),
+  // underwater teal with amber lamps
+  movie("shapeofwater", "The Shape of Water", { wb: [.94, 1.05, .95], con: .4, dark: [.0, .05, .05], mid: [.12, .43, .37], light: [.92, .95, .68], tone: .56, sat: .95, bloom: .3, glow: [.8, 1, .7], keep: .6, blue: .9, fade: .05, vig: .55, grain: .05 }),
+);
+
 /* ---------- digicams ---------- */
 const DIGI = STAMP + `float ln(float d,float t){return smoothstep(t,t*.4,abs(d));}
   float hud(vec2 p){float m=min(R.x,R.y),t=.0055*m;vec2 a=abs(p-R*.5),h=vec2(.17,.13)*m;float d=max(a.x-h.x,a.y-h.y),r=ln(d,t)*step(h.x*.55,a.x)*step(h.y*.5,a.y);
@@ -121,5 +177,5 @@ FX.push(
 );
 for (const [id, cat] of [["digicam", "Digicam"], ["party", "Digicam"], ["instant", "Nostalgia"], ["sepia", "Nostalgia"], ["leak", "Nostalgia"], ["super8", "Nostalgia"]]) fxById(id).cat = cat;
 fxById("sepia").name = "Sepia print"; fxById("instant").name = "Instant pix";
-CATS.splice(0, CATS.length, "Digicam", "Film", "Nostalgia", "Aesthetic", "Modes", "Retro", "Blocks", "Letters", "Print");
+CATS.splice(0, CATS.length, "Digicam", "Film", "Movies", "Nostalgia", "Aesthetic", "Modes", "Retro", "Blocks", "Letters", "Print");
 const ALL = [...MODES, ...FX];

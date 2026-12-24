@@ -4,10 +4,13 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, strength: 100, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, horizon: false, photoMax: 2400, vidRes: 1080, fps: 60, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, strength: 100, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, horizon: false, review: false, eis: false, ois: true, photoMax: 2400, vidRes: 1080, fps: 60, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
 try {
   st.mirror = localStorage.mirror !== "0";
   st.horizon = localStorage.horizon === "1";
+  st.review = localStorage.review === "1";
+  st.eis = localStorage.eis === "1";
+  st.ois = localStorage.ois !== "0";
   const pm = +localStorage.photoMax; if ([1280, 1600, 2400].includes(pm)) st.photoMax = pm;
   const vr = +localStorage.vidRes; if ([720, 1080].includes(vr)) st.vidRes = vr;
   const fr = +localStorage.vidFps; if ([24, 60].includes(fr)) st.fps = fr;
@@ -540,7 +543,8 @@ $("sound").onclick = async () => { st.sound = !st.sound; await wire(); };
 
 /* ---------- take, record, save ---------- */
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `pixelr-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-async function snapCanvas(longSize) {
+// quick: on the native camera, come back as soon as the shot is taken; .done is the finished JPEG
+async function snapCanvas(longSize, quick = false) {
   const s = src();
   const flashOn = st.screen === "camera" && st.facing === "user" && st.screenFlash && !hasHwTorch;
   if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); }
@@ -548,7 +552,7 @@ async function snapCanvas(longSize) {
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
   const c = document.createElement("canvas");
   if (nat.on && st.screen === "camera") {
-    try { const shot = await nat.photo(longSize); dirty = true; return shot; } finally { if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120); }
+    try { if (quick) { const shot = nat.shoot(longSize); await shot.taken; return shot; } const shot = await nat.photo(longSize); dirty = true; return shot; } finally { if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120); }
   }
   // Direct native capture for untouched Original camera: bypasses WebGL sRGB conversion completely
   if (st.screen === "camera" && st.fx === FX[0] && untouched()) {
@@ -571,12 +575,21 @@ async function snapCanvas(longSize) {
 let snapping = false;
 async function photo() { if (snapping || !ready()) return; snapping = true;
   try {
-    const s = src(), [w, h] = dims(s);
-    const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax);
-    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
-    freeCanvas(c);
-    if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
+    const s = src(), [w, h] = dims(s), name = stamp() + ".jpg";
+    // a camera pix goes straight to the gallery button, unless Settings says to open each one
+    const open = st.screen !== "camera" ? undefined : st.review;
+    const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax, true);
+    const job = savePix(c.done || new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)), name, open);
+    // when nothing covers the camera, the next pix can be taken while this one saves; three at once is all a phone's memory should hold
+    if ((open ?? !autoSave) || saving >= 3) await job;
   } finally { snapping = false; } }
+// finishes pix one after another, in the order they were taken
+let saves = Promise.resolve(), saving = 0;
+function savePix(made, name, open) {
+  saving++; made.catch(() => { });
+  return saves = saves.then(() => made).then(blob => blob ? finish(blob, name, open) : toast("The pix couldn't be saved. Try a larger Size setting."))
+    .catch(e => { console.error(e); toast("That pix couldn't be taken. Try again.", 2400); }).finally(() => { saving--; });
+}
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
 async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel && !document.hidden && !anyDialogOpen(); i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel && !document.hidden && !anyDialogOpen(); }
 async function booth() {
@@ -1057,6 +1070,8 @@ function syncSettingsUI() {
   $("setSfx").checked = sfx.on;
   $("setHaptics").checked = sfx.haptics;
   $("setMirror").checked = st.mirror;
+  $("setReview").checked = st.review;
+  syncSteadyUI();
   $("setLevel").checked = st.horizon;
   $("setAutoRow").hidden = iOS;
   $("setAutoSave").checked = $("autoSave").checked;
@@ -1066,7 +1081,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
   syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
-  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps · OIS ${nat.rate.steady === 1 ? "on" : nat.rate.steady === 0 ? "off" : "not on this lens"}${st.mode === "video" && st.eis ? ` · EIS ${nat.rate.eis ? "on" : "off"}` : ""}${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
   $("setReset").textContent = "Reset all settings";
 }
 $("setBtn").onclick = () => {
@@ -1078,6 +1093,18 @@ $("setClose").onclick = () => { sfx.click(); $("settings").close(); };
 $("settings").onclose = () => { syncVolumeShutter(); dirty = true; };
 $("setSfx").onchange = e => { sfx.on = e.target.checked; syncSfx(); };
 $("setHaptics").onchange = e => { sfx.haptics = e.target.checked; };
+// lens (OIS) and electronic (EIS) stabilization: only the Android app can ask for them, and only on cameras that have them
+function syncSteadyUI() {
+  const can = nat.on && nat.info.eis && nat.eisOk;
+  $("setSteady").hidden = !nat.ok; $("setEis").disabled = !can || !!rec; $("setEis").checked = st.eis && (can || !nat.on);
+  $("setEisNote").textContent = !nat.on || can ? "Video only. Smooths walking, crops in a little" : "This camera doesn't offer it";
+  const lens = nat.on && nat.info.ois;
+  $("setOis").disabled = !lens || !!rec; $("setOis").checked = st.ois && (lens || !nat.on);
+  $("setOisNote").textContent = !nat.on || lens ? "Photos and video. Less blur from shaky hands" : "This camera doesn't offer it";
+}
+$("setOis").onchange = e => { sfx.click(); st.ois = e.target.checked; try { localStorage.ois = st.ois ? "1" : "0"; } catch { } if (st.screen === "camera" && !rec) camPush(); };
+$("setEis").onchange = e => { sfx.click(); st.eis = e.target.checked; try { localStorage.eis = st.eis ? "1" : "0"; } catch { } if (st.mode === "video" && st.screen === "camera" && !rec) camPush(); };
+$("setReview").onchange = e => { sfx.click(); st.review = e.target.checked; try { localStorage.review = st.review ? "1" : "0"; } catch { } };
 $("setMirror").onchange = e => { sfx.click(); st.mirror = e.target.checked; try { localStorage.mirror = st.mirror ? "1" : "0"; } catch { } refreshThumbs(true); dirty = true; };
 $("setLevel").onchange = async e => {
   sfx.click();
@@ -1153,9 +1180,9 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
-  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
+  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
