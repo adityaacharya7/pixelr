@@ -33,29 +33,56 @@ function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); i
   const b = framing(true).crop, m = middle(); st.pan = [0, 1].map(i => { const w = b[i + 2] / st.zoom, at = c0[i] + m0[i] * c0[i + 2] - m[i] * w; return Math.max(-1, Math.min(1, (at - b[i]) / ((b[i + 2] - w) / 2) - 1)); }); }
 
 /* ---------- touch: tap to focus, pinch to zoom, drag to move, swipe to change, hold to compare ---------- */
-const fingers = new Map(); let g = null; const stageEl = $("stage");
+const fingers = new Map(); let g = null, lastTap = { at: 0, x: 0, y: 0 }, focusLiveUntil = 0; const stageEl = $("stage");
 const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+function syncExpFill() { const pct = Math.max(0, Math.min(100, ((st.meter - 0.45) / (1.85 - 0.45)) * 100)); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
 stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; dirty = true; } }, 420) };
+  if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], meter0: st.meter, hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; dirty = true; } }, 420) };
   else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
 addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (g.pinch && fingers.size === 2) return pinch(); if (g.pinch) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
-  if (Math.hypot(dx, dy) > 12 && !st.peek) { clearTimeout(g.hold); g.moved = true; touched = performance.now(); if (st.screen !== "camera" && st.zoom > 1 && !g.pinch) { g.used = true; const r = view.getBoundingClientRect(), k = 2 / (digital() - 1); st.pan = [g.pan[0] - dx / r.width * k, g.pan[1] - dy / r.height * k].map(v => Math.max(-1, Math.min(1, v))); dirty = true; } } });
-function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) return; const q = g; g = null; clearTimeout(q.hold); if (st.peek) { st.peek = false; dirty = true; } if (q.used || e.type !== "pointerup") return;
-  const dx = e.clientX - q.x, dy = e.clientY - q.y; if (q.moved) { if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) { const l = looksIn(st.fx === FX[0] ? st.cat : st.fx.cat); choose(l[(l.indexOf(st.fx) + (dx < 0 ? 1 : -1) + l.length) % l.length]); } }
-  else if (st.screen === "camera") focusAt(e.clientX, e.clientY); }
+  if (Math.hypot(dx, dy) > 12 && !st.peek) {
+    clearTimeout(g.hold); g.moved = true; touched = performance.now();
+    // Vertical drag after tap-to-focus adjusts viewfinder exposure
+    if (st.screen === "camera" && (g.expDrag || (performance.now() < focusLiveUntil && Math.abs(dy) > Math.abs(dx) * 1.35))) {
+      g.expDrag = g.used = true;
+      st.meter = Math.max(0.45, Math.min(1.85, g.meter0 - dy / 220));
+      focusLiveUntil = performance.now() + 3500;
+      $("focus").classList.add("exp-drag");
+      syncExpFill(); sfx.dial(((st.meter - 0.45) / 1.4) * 100);
+      clearTimeout(meterT); meterT = setTimeout(() => { st.meter = 1; }, 16000);
+      dirty = true; return;
+    }
+    if (st.screen !== "camera" && st.zoom > 1 && !g.pinch) { g.used = true; const r = view.getBoundingClientRect(), k = 2 / (digital() - 1); st.pan = [g.pan[0] - dx / r.width * k, g.pan[1] - dy / r.height * k].map(v => Math.max(-1, Math.min(1, v))); dirty = true; }
+  } });
+function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) return; const q = g; g = null; clearTimeout(q.hold); if (st.peek) { st.peek = false; dirty = true; }
+  if (q.expDrag) { const box = $("focus"); box.classList.remove("exp-drag", "on"); void box.offsetWidth; box.classList.add("on"); return; }
+  if (q.used || e.type !== "pointerup") return;
+  const dx = e.clientX - q.x, dy = e.clientY - q.y;
+  if (q.moved) { if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) { const l = looksIn(st.fx === FX[0] ? st.cat : st.fx.cat); if (l.length) choose(l[(l.indexOf(st.fx) + (dx < 0 ? 1 : -1) + l.length) % l.length]); } }
+  else if (st.screen === "camera") {
+    const now = performance.now();
+    if (now - lastTap.at < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 38 && $("flip").style.visibility !== "hidden") {
+      lastTap = { at: 0, x: 0, y: 0 };
+      $("flip").click();
+      return;
+    }
+    lastTap = { at: now, x: e.clientX, y: e.clientY };
+    focusAt(e.clientX, e.clientY);
+  } }
 addEventListener("pointerup", lift); addEventListener("pointercancel", lift); stageEl.addEventListener("contextmenu", e => e.preventDefault());
 stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready()) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
 
 let focusT, meterT;
 function focusAt(X, Y) { const r = view.getBoundingClientRect(), a = (X - r.left) / r.width, b = (Y - r.top) / r.height; if (a < 0 || b < 0 || a > 1 || b > 1) return;
-  sfx.focus();
-  const s = stageEl.getBoundingClientRect(), box = $("focus"), c = framing().crop, x = c[0] + a * c[2], y = c[1] + b * c[3]; box.style.left = X - s.left + "px"; box.style.top = Y - s.top + "px"; box.classList.remove("on"); void box.offsetWidth; box.classList.add("on"); clearTimeout(focusT);
+  sfx.focus(); focusLiveUntil = performance.now() + 4000;
+  const s = stageEl.getBoundingClientRect(), box = $("focus"), c = framing().crop, x = c[0] + a * c[2], y = c[1] + b * c[3]; box.style.left = X - s.left + "px"; box.style.top = Y - s.top + "px"; box.classList.remove("exp-drag", "on"); void box.offsetWidth; box.classList.add("on"); clearTimeout(focusT);
   // brighten or darken for the tapped spot, unless the camera can do that itself
   const point = !!navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest && (has("focusMode", "single-shot") || has("focusMode", "continuous")); clearTimeout(meterT);
   const meters = point && (has("exposureMode", "single-shot") || has("exposureMode", "continuous")) && !pro.iso && !pro.exposureTime;
   if (!meters) { const [w, h] = dims(vid), k = Math.min(w, h) * .14 / digital(); px.drawImage(vid, Math.max(0, x * w - k / 2), Math.max(0, y * h - k / 2), k, k, 0, 0, 48, 48); const d = px.getImageData(0, 0, 48, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 587520;
     m = Math.min(.93, Math.max(.04, m)); st.meter = Math.min(1.7, Math.max(.45, 1 + (Math.log(.46) / Math.log(m) - 1) * .7)); meterT = setTimeout(() => { st.meter = 1; }, 12000); } else st.meter = 1;
+  syncExpFill();
   if (point) { delete pro.focusDistance; camSet({ focusDistance: undefined, pointsOfInterest: [{ x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) }], focusMode: has("focusMode", "single-shot") ? "single-shot" : "continuous", ...(meters ? { exposureMode: has("exposureMode", "single-shot") ? "single-shot" : "continuous" } : {}) });
     focusT = setTimeout(() => { if (st.screen === "camera" && !pro.focusDistance) camSet({ pointsOfInterest: undefined, ...(has("focusMode", "continuous") ? { focusMode: "continuous" } : {}), ...(meters && !pro.iso && !pro.exposureTime && has("exposureMode", "continuous") ? { exposureMode: "continuous" } : {}) }); }, 6000); if (!$("adjbox").hidden) syncKnob(); } }
 

@@ -49,6 +49,19 @@ const sfx = (() => {
     s.stop(t + dur + 0.01);
   }
 
+  const noMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+  function vibe(style = "light") {
+    if (noMotion()) return;
+    const ms = window.Capacitor?.Plugins?.MediaSaver;
+    if (window.Capacitor?.isNativePlatform?.() && ms?.haptic) {
+      ms.haptic({ style }).catch(() => { });
+      return;
+    }
+    if (navigator.vibrate) {
+      navigator.vibrate(style === "heavy" ? 22 : style === "medium" ? 14 : style === "tick" ? 6 : 9);
+    }
+  }
+
   return {
     get on() { return enabled; },
     set on(v) {
@@ -56,9 +69,11 @@ const sfx = (() => {
       try { localStorage.sfx = enabled ? "1" : "0"; } catch { }
       if (enabled) this.click();
     },
+    vibe,
 
     // Mechanical pocket-digicam shutter: metallic curtain snap + damped body thud
     shutter() {
+      vibe("heavy");
       burst(0.028, { freq: 3200, q: 1.2, gain: 0.22, delay: 0 });
       tone(220, 75, 0.045, { type: "triangle", gain: 0.14, delay: 0 });
       burst(0.042, { freq: 1650, q: 1.4, gain: 0.16, delay: 0.036 });
@@ -67,12 +82,14 @@ const sfx = (() => {
 
     // Crisp gunmetal keycap / switch click
     click() {
+      vibe("light");
       burst(0.014, { freq: 2400, q: 2.2, gain: 0.085 });
       tone(780, 340, 0.022, { type: "triangle", gain: 0.055 });
     },
 
     // Soft Minecraft-style slot pip for filter/tab/knob selection
     tick(hi = false) {
+      vibe("tick");
       const f = hi ? 740 : 580;
       tone(f, f * 1.18, 0.028, { type: "triangle", gain: 0.055 });
     },
@@ -89,27 +106,32 @@ const sfx = (() => {
 
     // Classic Y2K digicam dual-chirp autofocus lock
     focus() {
+      vibe("light");
       tone(1920, 1920, 0.032, { type: "sine", gain: 0.055, delay: 0 });
       tone(2340, 2340, 0.042, { type: "sine", gain: 0.06, delay: 0.055 });
     },
 
     // Subtle lens zoom servo step
     zoom(up = true) {
+      vibe("tick");
       tone(up ? 520 : 720, up ? 780 : 480, 0.05, { type: "triangle", gain: 0.045 });
     },
 
     // Countdown LCD pip (higher pitch on final second)
     countdown(n) {
+      vibe("light");
       const f = n === 1 ? 1320 : 880;
       tone(f, f, n === 1 ? 0.11 : 0.075, { type: "sine", gain: 0.08 });
     },
 
     // Camcorder REC start / stop chimes
     recStart() {
+      vibe("medium");
       tone(660, 660, 0.055, { type: "sine", gain: 0.075, delay: 0 });
       tone(990, 990, 0.08, { type: "sine", gain: 0.08, delay: 0.06 });
     },
     recStop() {
+      vibe("medium");
       tone(880, 880, 0.055, { type: "sine", gain: 0.075, delay: 0 });
       tone(520, 520, 0.09, { type: "sine", gain: 0.075, delay: 0.06 });
     },

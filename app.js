@@ -22,7 +22,9 @@ const ICONS = {
   open: "....#..../...###.../..#####../....#..../....#..../#...#...#/#.......#/#.......#/#########",
   play: ".##....../.####..../.######../.########/.########/.######../.####..../.##....../.........",
   sound: "...#...#./..##.#..#/####..#.#/####..#.#/####..#.#/####..#.#/..##.#..#/...#...#./.........",
-  mute: "...#...../..##...../####.#.#./####..#../####..#../####.#.#./..##...../...#...../........."
+  mute: "...#...../..##...../####.#.#./####..#../####..#../####.#.#./..##...../...#...../.........",
+  star: "....#..../....#..../.#######./..#####../...###.../..##.##../.##...##./.#.....#./.........",
+  dice: "#########/#.......#/#.##....#/#.##....#/#...#...#/#....##.#/#....##.#/#.......#/#########"
 };
 function icon(b, name) { const rows = ICONS[name].split("/"), w = Math.max(...rows.map(r => r.length)); let s = "";
   rows.forEach((r, y) => [...r].forEach((c, x) => c === "#" && (s += `<path d="M${x} ${y}h1.02v1.02h-1.02z"/>`)));
@@ -71,17 +73,57 @@ function thumbs() { const b = queue.shift(); if (!b || !b.isConnected) return; c
   const im = paint({ fx, thumb: true, fixed: null, long: 132, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] }); if (!im) return;
   const c = b.firstChild; c.width = im.width; c.height = im.height; c.getContext("2d").putImageData(im, 0, 0); }
 function refreshThumbs() { queue = [...$("bar").children]; dirty = true; }
-// Original comes first in every group
-const looksIn = cat => [FX[0], ...ALL.filter(f => f.cat === cat && f !== FX[0])];
-function buildBar() { $("bar").replaceChildren(...looksIn(st.cat).map(f => { const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name);  b.setAttribute("aria-pressed", f === st.fx); const n = document.createElement("span"); n.textContent = f.name; b.append(document.createElement("canvas"), n); b.onclick = () => choose(f); return b; }));
-  for (const c of $("cats").children) { const on = c.textContent === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); } $("bar").scrollLeft = 0; refreshThumbs(); }
-CATS.forEach(c => { const b = document.createElement("button"); b.textContent = c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; sfx.tick(true); buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; if (f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; buildBar(); }
+// Favorites & last-session restore
+let favs = [];
+try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
+try {
+  const savedFx = localStorage.lastFx && ALL.find(f => f.id === localStorage.lastFx);
+  if (savedFx) st.fx = savedFx;
+  if (localStorage.lastCat && (localStorage.lastCat === "Favs" || CATS.includes(localStorage.lastCat))) st.cat = localStorage.lastCat;
+  else if (savedFx && savedFx !== FX[0]) st.cat = savedFx.cat;
+  const savedAsp = +localStorage.lastAspect;
+  if (savedAsp >= 0 && savedAsp < SHAPES.length) st.aspect = savedAsp;
+} catch { }
+function syncFavBtn() {
+  const on = favs.includes(st.fx.id);
+  $("favBtn").setAttribute("aria-pressed", on);
+  $("favBtn").setAttribute("aria-label", on ? "Remove from favorites" : "Favorite this look");
+  $("favBtn").disabled = st.fx === FX[0];
+}
+$("favBtn").onclick = () => {
+  if (st.fx === FX[0]) return;
+  const i = favs.indexOf(st.fx.id);
+  if (i >= 0) favs.splice(i, 1); else favs.unshift(st.fx.id);
+  try { localStorage.favs = JSON.stringify(favs); } catch { }
+  sfx.click(); syncFavBtn();
+  if (st.cat === "Favs") buildBar();
+};
+$("rndBtn").onclick = () => {
+  const pool = ALL.filter(f => f !== FX[0] && f !== st.fx);
+  if (pool.length) choose(pool[Math.random() * pool.length | 0]);
+};
+// Original comes first in every group (except Favs)
+const looksIn = cat => cat === "Favs" ? ALL.filter(f => favs.includes(f.id)) : [FX[0], ...ALL.filter(f => f.cat === cat && f !== FX[0])];
+function buildBar() {
+  const list = looksIn(st.cat);
+  if (!list.length) {
+    const p = document.createElement("p"); p.id = "barEmpty"; p.textContent = "Tap ★ on any look to pin it here.";
+    $("bar").replaceChildren(p);
+  } else {
+    $("bar").replaceChildren(...list.map(f => { const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name); b.setAttribute("aria-pressed", f === st.fx); const n = document.createElement("span"); n.textContent = f.name; b.append(document.createElement("canvas"), n); b.onclick = () => choose(f); return b; }));
+  }
+  for (const c of $("cats").children) { const on = c.dataset.cat === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); }
+  $("bar").scrollLeft = 0; syncFavBtn(); if (list.length) refreshThumbs();
+}
+["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
+let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // a mode brings its own settings and shape; leaving it puts yours back
   if (f.adj) { st.saved ??= { adj: st.adj, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect); } else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect); st.saved = null; }
-  for (const b of $("bar").children) { const on = b.dataset.fx === f.id; b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
+  for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
+  syncFavBtn();
   $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
-function setShape(i) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); dirty = true; }
+function setShape(i) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); try { localStorage.lastAspect = i; } catch { } dirty = true; }
+setShape(st.aspect);
 $("aspect").onclick = () => { sfx.click(); setShape((st.aspect + 1) % SHAPES.length); };
 function syncMenuDot() { $("menuBtn").classList.toggle("has-active", !!(st.timer || st.grid > 0)); }
 function setMenu(open) { $("camMenu").hidden = !open; $("menuBtn").setAttribute("aria-expanded", open); if (!open) $("gridmenu").hidden = true; }
@@ -165,16 +207,34 @@ async function record(file) {
     eng.upload(src()); paint(); const s = view.captureStream(30); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: 14e6 }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0;
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
+    r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
     if (!file) sfx.recStart();
     setMenu(false);
-    rec = r; r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
+    rec = r; r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; $("rectime").classList.remove("paused");
+    if (!file && typeof r.pause === "function") { $("recPause").hidden = false; icon($("recPause"), "pause"); $("recPause").setAttribute("aria-label", "Pause recording"); }
+    navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
   } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { rec = null; vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
-function recTick() { const n = performance.now(); if (rec.state === "recording") rec.ms += n - rec.last; rec.last = n; const s = rec.ms / 1000 | 0; $("rectime").textContent = rec.file ? `Saving ${Math.min(100, vid.currentTime / vid.duration * 100 | 0) || 0}%` : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; }
+$("recPause").onclick = () => {
+  if (!rec || rec.file) return;
+  sfx.click();
+  if (rec.state === "recording") {
+    rec.pause();
+    $("rectime").classList.add("paused");
+    icon($("recPause"), "play");
+    $("recPause").setAttribute("aria-label", "Resume recording");
+  } else if (rec.state === "paused") {
+    rec.last = performance.now();
+    rec.resume();
+    $("rectime").classList.remove("paused");
+    icon($("recPause"), "pause");
+    $("recPause").setAttribute("aria-label", "Pause recording");
+  }
+};
+function recTick() { const n = performance.now(); if (rec.state === "recording") rec.ms += n - rec.last; rec.last = n; const s = rec.ms / 1000 | 0; const t = `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; $("rectime").textContent = rec.file ? `Saving ${Math.min(100, vid.currentTime / vid.duration * 100 | 0) || 0}%` : rec.state === "paused" ? `PAUSED ${t}` : t; }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (rec && !rec.file) rec.stop(); else if (rec) { rec.pause(); vid.pause(); } return; }
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play(); } if (st.screen === "camera" && stream?.getVideoTracks()[0]?.readyState === "ended") openCamera(); else if (st.screen === "camera") vid.play().catch(() => { }); dirty = true; });
 
@@ -277,15 +337,18 @@ $("wmPin").onclick = () => {
   }, { timeout: 8000, maximumAge: 300000 });
 };
 const nativeApp = !!window.Capacitor?.isNativePlatform?.();
-async function nativeSave(file) {
-  const ms = window.Capacitor?.Plugins?.MediaSaver;
-  if (!nativeApp || !ms || !file) return false;
-  const data = await new Promise((ok, no) => {
+async function fileToBase64(file) {
+  return new Promise((ok, no) => {
     const r = new FileReader();
     r.onload = () => ok(String(r.result).split(",")[1] || "");
     r.onerror = () => no(r.error);
     r.readAsDataURL(file);
   });
+}
+async function nativeSave(file) {
+  const ms = window.Capacitor?.Plugins?.MediaSaver;
+  if (!nativeApp || !ms || !file) return false;
+  const data = await fileToBase64(file);
   await ms.saveMedia({ data, filename: file.name, mimeType: file.type || "image/jpeg" });
   return true;
 }
@@ -295,7 +358,17 @@ async function download() {
   } catch (e) { console.warn(e); $("saveHint").textContent = "Couldn't save to Gallery. Try again."; return; }
   const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads.";
 }
-async function share(f = out) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } } }
+async function share(f = out) {
+  const ms = window.Capacitor?.Plugins?.MediaSaver;
+  if (nativeApp && ms?.shareMedia && f) {
+    try {
+      const data = await fileToBase64(f);
+      await ms.shareMedia({ data, filename: f.name, mimeType: f.type || "image/jpeg" });
+      return;
+    } catch (e) { console.warn(e); }
+  }
+  try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } }
+}
 // fits a photo into a story or post size, with a soft blurred copy of itself behind
 async function reframe(blob, W, H) { const im = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), a = im.width / im.height; x.imageSmoothingQuality = "high";
   if (Math.abs(a / (W / H) - 1) > .02) { const t = document.createElement("canvas"); t.width = 18; t.height = Math.round(18 * H / W); const k = Math.max(t.width / im.width, t.height / im.height); t.getContext("2d").drawImage(im, (t.width - im.width * k) / 2, (t.height - im.height * k) / 2, im.width * k, im.height * k); x.drawImage(t, -W * .06, -H * .06, W * 1.12, H * 1.12); x.fillStyle = "rgba(20,25,28,.35)"; x.fillRect(0, 0, W, H); }
@@ -303,7 +376,7 @@ async function reframe(blob, W, H) { const im = await createImageBitmap(blob), c
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
-function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
   syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
@@ -327,6 +400,21 @@ $("packFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""
 async function usePack(f) { $("texPick").disabled = true; texNow("Reading blocks…");
   try { const tiles = await readPack(f); applyPack(tiles, f.name); $("texbox").close(); toast(`${tiles.length} blocks loaded from ${f.name}.`); try { await savePack({ name: f.name, tiles }); } catch { toast("Blocks loaded, but this browser won't remember them next time."); } }
   catch (e) { console.warn(e); texNow(e.say || "That file couldn't be read. Try another texture pack."); } finally { $("texPick").disabled = false; } }
+
+// Native Android volume-button shutter & hardware Back handler
+addEventListener("pixelr:volume", () => {
+  if (document.querySelector("dialog[open]") || st.screen !== "camera") return;
+  $("shutter").click();
+});
+window.__pixelrBack = () => {
+  if ($("texbox").open) { $("texbox").close(); return true; }
+  if ($("result").open) { $("result").close(); return true; }
+  if ($("gal").open) { $("gal").close(); return true; }
+  if (!$("camMenu").hidden) { setMenu(false); return true; }
+  if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); return true; }
+  if (st.screen !== "camera") { leave(); return true; }
+  return false;
+};
 
 function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

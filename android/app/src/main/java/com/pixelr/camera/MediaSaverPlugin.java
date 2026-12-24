@@ -2,12 +2,19 @@ package com.pixelr.camera;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.MediaStore;
 import android.util.Base64;
+
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -104,5 +111,91 @@ public class MediaSaverPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Failed to save to gallery: " + e.getMessage(), e);
         }
+    }
+
+    @PluginMethod
+    public void shareMedia(PluginCall call) {
+        String base64 = call.getString("data");
+        String filename = call.getString("filename");
+        String mimeType = call.getString("mimeType", "image/jpeg");
+
+        if (base64 == null || base64.isEmpty() || filename == null || filename.isEmpty()) {
+            call.reject("Missing data or filename");
+            return;
+        }
+
+        try {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            File shareDir = new File(getContext().getCacheDir(), "share");
+            if (!shareDir.exists()) shareDir.mkdirs();
+
+            // Clean old cached share files to keep cache tidy
+            File[] old = shareDir.listFiles();
+            if (old != null) {
+                for (File f : old) {
+                    if (System.currentTimeMillis() - f.lastModified() > 3600000L) f.delete();
+                }
+            }
+
+            String safeName = new File(filename).getName();
+            File outFile = new File(shareDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(bytes);
+            }
+
+            Uri uri = FileProvider.getUriForFile(
+                getContext(),
+                getContext().getPackageName() + ".fileprovider",
+                outFile
+            );
+
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType(mimeType);
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Intent chooser = Intent.createChooser(share, "Share via");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(chooser);
+
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to open share sheet: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        String style = call.getString("style", "light");
+        try {
+            Vibrator vib;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vib = vm != null ? vm.getDefaultVibrator() : null;
+            } else {
+                vib = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vib == null || !vib.hasVibrator()) {
+                call.resolve();
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                int effect = VibrationEffect.EFFECT_TICK;
+                if ("heavy".equals(style)) effect = VibrationEffect.EFFECT_HEAVY_CLICK;
+                else if ("medium".equals(style) || "light".equals(style)) effect = VibrationEffect.EFFECT_CLICK;
+                vib.vibrate(VibrationEffect.createPredefined(effect));
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                long ms = "heavy".equals(style) ? 28 : "medium".equals(style) ? 18 : 10;
+                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                long ms = "heavy".equals(style) ? 28 : "medium".equals(style) ? 18 : 10;
+                vib.vibrate(ms);
+            }
+        } catch (Exception ignored) {
+            // Haptics are optional; never fail caller
+        }
+        call.resolve();
     }
 }

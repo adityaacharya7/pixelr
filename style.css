@@ -375,22 +375,39 @@ button:disabled {
   }
 }
 
-#zoom {
+#stageBar {
   position: absolute;
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  height: 36px;
-  min-width: 58px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   z-index: 2;
-  background: rgba(21, 25, 31, 0.88);
-  color: var(--amber);
+}
+#stageBar .slot {
+  height: 36px;
+  width: 36px;
+  background: rgba(21, 25, 31, 0.86);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+#stageBar .slot svg {
+  width: 17px;
+  height: 17px;
+}
+#stageBar #favBtn[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+#zoom {
+  width: auto !important;
+  min-width: 56px;
+  color: var(--amber);
   font-variant-numeric: tabular-nums;
 }
-#zoom:active {
-  transform: translateX(-50%) translateY(1px);
+body.recording :is(#favBtn, #rndBtn) {
+  display: none;
 }
 
 #camMenu {
@@ -512,7 +529,29 @@ button:disabled {
   background-repeat: no-repeat;
 }
 #focus.on {
-  animation: focus 1.5s var(--ease);
+  animation: focus 2.6s var(--ease);
+}
+#focus.exp-drag {
+  opacity: 1 !important;
+  animation: none !important;
+}
+#expBar {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 4px;
+  bottom: 4px;
+  width: 6px;
+  background: rgba(13, 16, 20, 0.78);
+  box-shadow: inset 1px 1px var(--well-shade), inset -1px -1px var(--well-lit);
+  border-radius: 1px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+#expFill {
+  width: 100%;
+  height: 50%;
+  background: var(--amber);
 }
 @keyframes focus {
   0% { opacity: 0; transform: scale(1.4); }
@@ -606,7 +645,19 @@ button:disabled {
   50% { opacity: 0.2; }
 }
 
-body:has(#nocam:not([hidden])) #zoom {
+#rectime.paused {
+  box-shadow:
+    inset 1px 1px var(--amber-lit),
+    inset -1px -1px var(--amber-shade),
+    0 4px 14px rgba(0, 0, 0, 0.5);
+  color: var(--amber);
+}
+#rectime.paused::before {
+  background: var(--amber);
+  box-shadow: none;
+  animation: none;
+}
+body:has(#nocam:not([hidden])) #stageBar {
   display: none;
 }
 #nocam {
@@ -780,7 +831,14 @@ body:has(#nocam:not([hidden])) #zoom {
   font-weight: 700;
 }
 
-/* Adjust / Pro drawer */
+#barEmpty {
+  margin: auto;
+  padding: 20px 16px;
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  text-align: center;
+  white-space: nowrap;
+}
 #adjbox {
   height: 162px;
   padding: 8px 0 0;
@@ -1037,8 +1095,10 @@ body:has(#nocam:not([hidden])) #zoom {
   box-shadow: none;
 }
 #flip,
+#recPause,
 #play {
   grid-column: 5;
+  grid-row: 1;
 }
 #save {
   grid-column: 3 / 6;
