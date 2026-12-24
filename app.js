@@ -191,10 +191,11 @@ function leave() { if (!rec) openCamera(); }
 $("back").onclick = leave;
 
 /* ---------- camera ---------- */
+let openingCam = false;
 async function openCamera(device) {
   if (rec) return;
-  clearSource(); const mine = token; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
-  if (!navigator.mediaDevices?.getUserMedia) { toast(""); return noCam("The camera only works on a secure (https) address."); }
+  clearSource(); const mine = token; openingCam = true; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
+  if (!navigator.mediaDevices?.getUserMedia) { openingCam = false; toast(""); return noCam("The camera only works on a secure (https) address."); }
   const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
@@ -211,7 +212,8 @@ async function openCamera(device) {
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); $("flip").style.visibility = cams.length > 1 ? "" : "hidden";
     if (st.mode === "video") startMic();
   } catch (e) { if (mine !== token) return; clearSource(); toast("");
-    noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); } }
+    noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); }
+  finally { if (mine === token) openingCam = false; } }
 // shown over the camera area when it can't start
 function noCam(m) { $("nocam").hidden = !m; $("nocamText").textContent = m; $("shutter").disabled = !!m; }
 $("openCam").onclick = () => openCamera();
@@ -367,7 +369,7 @@ function recTick() { const n = performance.now(); if (rec.state === "recording")
 function suspendApp() {
   if (rec && !rec.file) rec.stop();
   else if (rec) { rec.pause(); vid.pause(); }
-  if (st.screen === "camera" && !rec) {
+  if (st.screen === "camera" && !rec && !openingCam) {
     camSuspended = true;
     stopCam();
     stopMic();
@@ -380,7 +382,7 @@ function suspendApp() {
 function resumeApp() {
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play().catch(() => { }); }
   if (typeof syncHorizon === "function") syncHorizon();
-  if (st.screen === "camera" && !rec) {
+  if (st.screen === "camera" && !rec && !openingCam) {
     const t = stream?.getVideoTracks?.()[0];
     if (camSuspended || !stream || !t || t.readyState !== "live" || t.muted) {
       camSuspended = false;
@@ -784,8 +786,10 @@ $("setReset").onclick = () => {
   try {
     ["sfx", "haptics", "mirror", "horizon", "photoMax", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
-  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.strength = 100; wmFrame = "none";
+  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
+  for (const k in catScroll) delete catScroll[k];
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
+  if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
   syncSfx(); setShape(0, false); syncSettingsUI();

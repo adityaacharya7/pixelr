@@ -17,7 +17,14 @@ async function keep(blob, name) { const video = blob.type.startsWith("video"); l
 let lastName = "", nth = 1;
 async function finish(blob, name) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
   blob = await mended(blob); let item = null; try { item = await keep(blob, name); } catch (e) { console.warn(e); }
-  if (autoSave) { const ok = await saveFile(new File([blob], name, { type: blob.type })); toast(ok ? (item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.") : (item ? "Couldn't save to your phone. Kept in Pixelr gallery." : "Couldn't save this one. Check storage permissions."), 2400); if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return; }
+  if (autoSave) {
+    const outBlob = (!blob.type.startsWith("video") && typeof wmFrame === "string" && wmFrame !== "none")
+      ? await stampWatermark(blob, item?.id || Date.now(), wmFrame).catch(() => blob)
+      : blob;
+    const ok = await saveFile(new File([outBlob], name, { type: outBlob.type || blob.type }));
+    toast(ok ? (item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.") : (item ? "Couldn't save to your phone. Kept in Pixelr gallery." : "Couldn't save this one. Check storage permissions."), 2400);
+    if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return;
+  }
   show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
 async function saveFile(f) {
   if (nativeApp) { try { return await nativeSave(f); } catch (e) { console.warn(e); return false; } }

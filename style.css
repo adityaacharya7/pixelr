@@ -845,6 +845,7 @@ body:has(#nocam:not([hidden])) #stageBar {
 
 /* Filter strip — sunken Minecraft inventory slots */
 #bar {
+  position: relative;
   display: flex;
   gap: 8px;
   overflow-x: auto;
