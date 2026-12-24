@@ -1,0 +1,50 @@
+# Pixelr
+
+A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and standalone offline Android APK. Snap photos, shoot 4-frame photo booth strips, record video, apply 130+ live WebGL2 filters, and save or share with instant print frames.
+
+- **Live Web / PWA:** [blockbooth.vercel.app](https://blockbooth.vercel.app)
+- **Android APK (Direct Download):** [Latest Release](https://github.com/adityaacharya7/pixelr/releases/latest)
+
+---
+
+## Features
+
+- **130+ Live WebGL2 Looks:** Digicam, Film, Nostalgia, Aesthetic, Modes, Retro, Minecraft Blocks (including custom `.zip` / `.mcpack` / `.jar` texture packs), Letters, and Print.
+- **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
+- **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).
+- **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, your name, optional GPS/manual location, and capture timestamp.
+- **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.
+- **Standalone Offline Android APK (Capacitor):**
+  - 100% offline-ready out of the box (all code, fonts, icons, shaders, and SFX bundled inside the APK).
+  - Saves photos and videos straight to your Android Gallery under the **`Pixelr`** album (chunked streaming for large videos).
+  - Native Android Share Sheet, Volume-button shutter, tactile haptics, and Back-gesture handling.
+
+---
+
+## Install on Android
+
+1. Open **[Releases](https://github.com/adityaacharya7/pixelr/releases/latest)** on your Android phone.
+2. Tap **`pixelr-debug.apk`** to download.
+3. Open the downloaded file to install *(allow "Install unknown apps" if prompted)*.
+
+Or install as a **PWA** on Android or iOS by opening [blockbooth.vercel.app](https://blockbooth.vercel.app) and choosing **Add to Home Screen**.
+
+---
+
+## Local Development
+
+Pure vanilla HTML/CSS/JS — no build step required for the web app:
+
+```bash
+# Serve locally (e.g. with Node or any static server)
+npx serve .
+```
+
+### Android (Capacitor)
+
+```bash
+npm install
+npm run cap:sync
+```
+
+Pushing to `main` automatically deploys the web/PWA to Vercel and builds/publishes a fresh `pixelr-debug.apk` to **GitHub Releases** via `.github/workflows/android-apk.yml`.

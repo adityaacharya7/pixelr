@@ -321,6 +321,16 @@ public class MediaSaverPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void abortUpload(PluginCall call) {
+        String id = call.getString("id");
+        UploadSession sess = id != null ? uploads.remove(id) : null;
+        if (sess != null) {
+            io.execute(sess.file::delete);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setVolumeShutter(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
         if (getActivity() instanceof MainActivity) {
