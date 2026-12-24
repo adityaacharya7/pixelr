@@ -126,7 +126,7 @@ button {
   border: 0;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease), transform 110ms var(--ease), opacity 140ms var(--ease);
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 110ms var(--ease), opacity 140ms var(--ease);
 }
 button:disabled {
   opacity: 0.4;
@@ -255,6 +255,7 @@ button:disabled {
   overflow: hidden;
   touch-action: none;
   background: var(--bg);
+  contain: layout style;
 }
 /* subtle top HUD scrim so icons stay legible over bright scenes */
 #stage::before {
@@ -324,14 +325,13 @@ button:disabled {
   align-items: center;
   gap: 6px;
   z-index: 3;
+  contain: layout style;
 }
 #top i {
   flex: 1;
 }
 #top .slot {
-  background: rgba(34, 39, 46, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(24, 29, 36, 0.92);
 }
 #top .slot[aria-pressed="true"],
 #top #menuBtn[aria-expanded="true"] {
@@ -398,13 +398,12 @@ button:disabled {
   align-items: center;
   gap: 6px;
   z-index: 2;
+  contain: layout style;
 }
 #stageBar .slot {
   height: 36px;
   width: 36px;
-  background: rgba(21, 25, 31, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(18, 22, 28, 0.92);
 }
 #stageBar .slot svg {
   width: 17px;
@@ -611,9 +610,7 @@ body.recording :is(#favBtn, #rndBtn) {
   bottom: 12px;
   height: 36px;
   z-index: 2;
-  background: rgba(34, 39, 46, 0.88);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(24, 29, 36, 0.92);
 }
 
 #count {
@@ -728,7 +725,6 @@ body.recording :is(#favBtn, #rndBtn) {
 }
 #horizon.level span {
   background: var(--grass-lit);
-  height: 3px;
 }
 body:has(#nocam:not([hidden])) #stageBar {
   display: none;
@@ -794,6 +790,7 @@ body:has(#nocam:not([hidden])) #stageBar {
 #panel {
   position: relative;
   z-index: 2;
+  contain: layout style;
   background: var(--chassis);
   box-shadow:
     inset 0 var(--b) var(--chassis-lit),
@@ -853,8 +850,7 @@ body:has(#nocam:not([hidden])) #stageBar {
   scrollbar-width: none;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  contain: layout style;
 }
 #bar::-webkit-scrollbar {
   display: none;
@@ -877,7 +873,7 @@ body:has(#nocam:not([hidden])) #stageBar {
   box-shadow:
     inset var(--b) var(--b) var(--well-shade),
     inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
-  transition: transform 160ms var(--ease), box-shadow 160ms var(--ease);
+  transition: transform 150ms var(--ease);
 }
 #bar span {
   display: block;
@@ -1225,8 +1221,7 @@ body:not([data-screen="camera"]) #brand,
   animation: popIn 200ms var(--ease);
 }
 #result::backdrop {
-  background: rgba(10, 12, 16, 0.85);
-  backdrop-filter: blur(8px);
+  background: rgba(8, 10, 14, 0.88);
 }
 #shot {
   touch-action: pan-y pinch-zoom;
@@ -1478,6 +1473,7 @@ body:not([data-screen="camera"]) #brand,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  contain: layout style paint;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 6px;
@@ -1576,8 +1572,7 @@ body:not([data-screen="camera"]) #brand,
   animation: popIn 200ms var(--ease);
 }
 #texbox::backdrop {
-  background: rgba(10, 12, 16, 0.8);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 10, 14, 0.86);
 }
 #texbox h2 {
   margin: 0;
@@ -1640,6 +1635,7 @@ body:not([data-screen="camera"]) #brand,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  contain: layout style paint;
   display: grid;
   gap: 14px;
   align-content: start;
@@ -1742,8 +1738,7 @@ body:not([data-screen="camera"]) #brand,
   animation: popIn 200ms var(--ease);
 }
 #whatsNew::backdrop {
-  background: rgba(10, 12, 16, 0.82);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 10, 14, 0.86);
 }
 .wn-head {
   display: flex;

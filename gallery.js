@@ -1,18 +1,58 @@
 "use strict";
 /* The Pixelr gallery: everything you shoot is kept on this device. Loaded after app.js. */
-const galDB = () => new Promise((ok, no) => { const r = indexedDB.open("pixelr", 1); r.onupgradeneeded = () => { r.result.createObjectStore("meta", { keyPath: "id" }); r.result.createObjectStore("data"); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-async function galRun(mode, fn) { const db = await galDB(); try { return await new Promise((ok, no) => { const t = db.transaction(["meta", "data"], mode), r = fn(t.objectStore("meta"), t.objectStore("data")); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error || Error("storage")); }); } finally { db.close(); } }
+let _galDB = null;
+const galDB = () => _galDB ??= new Promise((ok, no) => {
+  const r = indexedDB.open("pixelr", 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore("meta", { keyPath: "id" }); r.result.createObjectStore("data"); };
+  r.onsuccess = () => {
+    const db = r.result;
+    db.onclose = db.onversionchange = () => { if (_galDB) _galDB = null; try { db.close(); } catch { } };
+    ok(db);
+  };
+  r.onerror = () => { _galDB = null; no(r.error); };
+});
+async function galRun(mode, fn) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const db = await galDB();
+    try {
+      return await new Promise((ok, no) => {
+        const t = db.transaction(["meta", "data"], mode), r = fn(t.objectStore("meta"), t.objectStore("data"));
+        t.oncomplete = () => ok(r?.result);
+        t.onerror = t.onabort = () => no(t.error || Error("storage"));
+      });
+    } catch (e) {
+      if (attempt === 0 && (e?.name === "InvalidStateError" || e?.name === "TransactionInactiveError")) {
+        _galDB = null;
+        continue;
+      }
+      throw e;
+    }
+  }
+}
 const galList = async () => (await galRun("readonly", m => m.getAll())).reverse();
 const mended = b => wholeVideo(b).catch(e => (console.warn(e), b));
-const galFile = async i => new File([await mended(new Blob([await galRun("readonly", (m, d) => d.get(i.id))], { type: i.type }))], i.name, { type: i.type });
+const galFile = async i => {
+  const raw = await galRun("readonly", (m, d) => d.get(i.id));
+  const b = raw instanceof Blob ? raw : new Blob([raw], { type: i.type });
+  return new File([await mended(b)], i.name, { type: i.type });
+};
 const galDrop = ids => galRun("readwrite", (m, d) => { ids.forEach(id => { m.delete(id); d.delete(id); }); });
 
 let items = [], picked = null, urls = [], autoSave = false, lastId = 0; try { autoSave = !iOS && localStorage.autosave === "1"; } catch { }
-async function thumbOf(from, w, h) { const c = document.createElement("canvas"); c.width = c.height = 256; const k = Math.max(256 / w, 256 / h), x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(from, (256 - w * k) / 2, (256 - h * k) / 2, w * k, h * k); return (await new Promise(r => c.toBlob(r, "image/jpeg", .82))).arrayBuffer(); }
+const _thumbCv = document.createElement("canvas"); _thumbCv.width = _thumbCv.height = 200;
+const _thumbCtx = _thumbCv.getContext("2d");
+async function thumbOf(from, w, h) {
+  const s = 200, k = Math.max(s / w, s / h);
+  _thumbCtx.imageSmoothingQuality = "high";
+  _thumbCtx.clearRect(0, 0, s, s);
+  _thumbCtx.drawImage(from, (s - w * k) / 2, (s - h * k) / 2, w * k, h * k);
+  return (await new Promise(r => _thumbCv.toBlob(r, "image/jpeg", .78))).arrayBuffer();
+}
 async function keep(blob, name) { const video = blob.type.startsWith("video"); let thumb;
   if (video) { paint(); thumb = thumbOf(view, view.width, view.height); dirty = true; } else { const im = await createImageBitmap(blob); thumb = thumbOf(im, im.width, im.height); thumb.finally(() => im.close()); }
-  const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb }, data = await blob.arrayBuffer();
-  await galRun("readwrite", (m, d) => { m.put(item); d.put(data, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
+  // Store Blob directly (avoids copying multi-MB videos into JS ArrayBuffer RAM); backward-compatible with existing ArrayBuffers
+  const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb };
+  await galRun("readwrite", (m, d) => { m.put(item); d.put(blob, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
 /* every finished pix or video comes through here */
 let lastName = "", nth = 1;
 async function finish(blob, name) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
@@ -33,7 +73,7 @@ async function saveFile(f) {
 
 let faceUrl; function galFace(i) { const b = $("galBtn"); if (faceUrl) URL.revokeObjectURL(faceUrl); faceUrl = null; if (!i) return icon(b, "gallery"); const m = new Image(); m.alt = ""; m.src = faceUrl = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); b.replaceChildren(m); }
 async function galDraw() { try { items = await galList(); } catch (e) { console.warn(e); items = []; } urls.forEach(u => URL.revokeObjectURL(u)); urls = []; galFace(items[0]);
-  $("galGrid").replaceChildren(...items.map((i, n) => { const b = document.createElement("button"), m = new Image(), v = i.type.startsWith("video"), u = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); urls.push(u); m.src = u; m.alt = ""; b.append(m); b.setAttribute("aria-label", `${v ? "Video" : "Pix"}, ${new Date(i.id).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+  $("galGrid").replaceChildren(...items.map((i, n) => { const b = document.createElement("button"), m = new Image(), v = i.type.startsWith("video"), u = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); urls.push(u); m.loading = "lazy"; m.decoding = "async"; m.src = u; m.alt = ""; b.append(m); b.setAttribute("aria-label", `${v ? "Video" : "Pix"}, ${new Date(i.id).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
     if (v) { const s = document.createElement("i"); icon(s, "play"); b.append(s); } b.onclick = () => picked ? galPick(i, b) : galOpen(n); return b; }));
   $("galEmpty").hidden = items.length > 0; $("galSelect").hidden = !items.length; galBar(); }
 function galBar() { const n = picked?.size || 0; $("galSelect").textContent = picked ? "Cancel" : "Select"; $("galActs").hidden = !picked; $("gal").classList.toggle("picking", !!picked); $("galTitle").textContent = !picked ? "Your pix" : n ? `${n} selected` : "Select pix";

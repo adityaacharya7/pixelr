@@ -14,7 +14,24 @@ try {
 const TIMERS = [0, 3, 5, 10, 15, 30];
 let hasHwTorch = false;
 const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
-let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, dirty = true, frames = 0, wake = null;
+const FX_MAP = new Map(ALL.map(f => [f.id, f]));
+const lowEnd = ((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3);
+let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
+let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
+function anyDialogOpen() { return $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open; }
+function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
+Object.defineProperty(window, "dirty", {
+  get: () => _dirty,
+  set: v => { _dirty = !!v; if (_dirty) wakeTick(); }
+});
+function previewMax() {
+  const dpr = Math.min(window.devicePixelRatio || 1, lowEnd ? 1.5 : 2);
+  const cssMax = Math.max(stageW || innerWidth, stageH || innerHeight);
+  const cap = lowEnd ? 840 : (android || iOS) ? 1080 : 1280;
+  return Math.max(540, Math.min(cap, Math.round(cssMax * dpr)));
+}
+st.long = previewMax();
+function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
 /* ---------- pixel icons ---------- */
 const ICONS = {
@@ -48,59 +65,180 @@ const mirrored = () => st.screen === "camera" && st.facing !== "environment" && 
 function framing(plain) { const [w, h] = dims(src()); let a = w / h; const want = SHAPES[st.aspect][1] || a;
   let cw = 1, ch = 1; if (want < a) cw = want / a; else ch = a / want; let x = (1 - cw) / 2; let y = (1 - ch) / 2; if (!plain) { const z = digital(), w0 = cw, h0 = ch; cw /= z; ch /= z; x += (w0 - cw) / 2 * (1 + st.pan[0]); y += (h0 - ch) / 2 * (1 + st.pan[1]); } return { aspect: want, crop: mirrored() ? [x + cw, y, -cw, ch] : [x, y, cw, ch] }; }
 
-// gentle automatic levels, eased so video does not flicker
+// gentle automatic levels, eased so video does not flicker (reusable typed array: zero GC)
 const probe = document.createElement("canvas"); probe.width = probe.height = 48; const px = probe.getContext("2d", { willReadFrequently: true });
+const lumBuf = new Float32Array(2304);
 // measured on the whole picture, not the zoomed part, so zooming never changes the brightness
-function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math.min(c[0], c[0] + c[2]) * W | 0, y = c[1] * H | 0, d = eng.probe(x, y, Math.abs(c[2]) * W | 0, c[3] * H | 0, levFresh); if (!d) return; const v = []; for (let i = 0; i < d.length; i += 4) v.push(.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]); if (st.mode === "pro" && st.screen === "camera") histogram(v); v.sort((a, b) => a - b);
-  const lo = Math.min(.12, v[46] / 255 * .5), hi = Math.max(.45, Math.min(1, v[2257] / 255 * 1.03)), k = levFresh ? 1 : .2; lev = [lev[0] + (lo - lev[0]) * k, lev[1] + (hi - lev[1]) * k]; levFresh = false; }
+function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math.min(c[0], c[0] + c[2]) * W | 0, y = c[1] * H | 0, d = eng.probe(x, y, Math.abs(c[2]) * W | 0, c[3] * H | 0, levFresh); if (!d) return;
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) lumBuf[j] = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2];
+  if (st.mode === "pro" && st.screen === "camera") histogram(lumBuf);
+  lumBuf.sort();
+  const lo = Math.min(.12, lumBuf[46] / 255 * .5), hi = Math.max(.45, Math.min(1, lumBuf[2257] / 255 * 1.03)), k = levFresh ? 1 : .2; lev = [lev[0] + (lo - lev[0]) * k, lev[1] + (hi - lev[1]) * k]; levFresh = false; }
 // turns the 0 to 100 sliders into numbers for the shader
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100] }; };
+const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = (st.sizes[fx.id] ?? 50) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
-  return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
+  return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
-let last = 0, slow = 0, camSuspended = false;
+let last = 0, slow = 0, fast = 0, camSuspended = false;
 // send a frame to the graphics chip only when there is a new one
 let newFrame = true, fed = [], touched = 0, watchGen = 0; const watch = "requestVideoFrameCallback" in vid;
 function armVideoWatch() {
   newFrame = true;
   if (!watch) return;
   const gen = ++watchGen;
-  const f = () => { if (gen !== watchGen) return; newFrame = true; vid.requestVideoFrameCallback(f); };
+  const f = () => { if (gen !== watchGen) return; newFrame = true; wakeTick(); vid.requestVideoFrameCallback(f); };
   vid.requestVideoFrameCallback(f);
 }
 armVideoWatch();
 function feed() { const s = src(); if (fed[0] === s && fed[1] === eng.srcTex && (s === picture || (s === vid && watch && !newFrame))) return; eng.upload(s); fed = [s, eng.srcTex]; newFrame = false; }
-function tick(now) { requestAnimationFrame(tick); const gap = now - last, busy = now - touched < 300; if (gap < (busy ? 5 : 30) || $("gal").open) return; last = now;
-  if (!eng || !ready() || document.hidden || $("result").open) return;
-  const moving = st.screen !== "image"; if (!moving && !dirty && !st.fx.live && !st.fx.look?.live && !st.adj.grain && !queue.length) return;
-  // step quality down if the phone cannot keep up
-  if (moving && !rec) { slow = gap > 46 && gap < 400 ? slow + 1 : Math.max(0, slow - .3); if (slow > 24 && st.long > 720) { st.long = Math.round(st.long * .78); slow = 0; } }
-  try { 
-    feed(); if (st.fx !== FX[0] || st.mode === "pro") { if (st.screen === "image" ? levFresh : frames % 6 === 0 || levFresh) levels(); } frames++; paint(); fit(); dirty = false; thumbs(); if (rec) recTick(); } catch (e) { console.error(e); } }
-function fit() { const r = $("stage").getBoundingClientRect(), a = view.width / view.height; let w = r.width, h = w / a; if (h > r.height) { h = r.height; w = h * a; } const W = Math.round(w) + "px", H = Math.round(h) + "px"; if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; } drawGrid(); }
-addEventListener("resize", () => { dirty = true; centerActiveInBar(false); });
-
-/* ---------- effect picker ---------- */
-let queue = [];
-function thumbs() { const b = queue.shift(); if (!b || !b.isConnected || !b.dataset?.fx) return; const fx = ALL.find(f => f.id === b.dataset.fx); if (!fx) return; const f = framing(), [w, h] = dims(src()), a = w / h;
-  const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0; const cols = fx.snap === "block" ? 15 : fx.snap === "text" ? 18 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .32)) : 100, own = fx.adj && adjust({ ...S0, ...fx.adj });
-  const im = paint({ fx, thumb: true, fixed: null, long: 132, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] }); if (!im) return;
-  const c = b.firstChild; c.width = im.width; c.height = im.height; c.getContext("2d").putImageData(im, 0, 0); }
-function refreshThumbs() {
-  const bar = $("bar"), mid = bar.scrollLeft + bar.clientWidth / 2;
-  queue = [...bar.children].filter(b => b.dataset?.fx)
-    .sort((a, b) => Math.abs((a.offsetLeft + a.offsetWidth / 2) - mid) - Math.abs((b.offsetLeft + b.offsetWidth / 2) - mid));
-  dirty = true;
+function tick(now) {
+  rafId = 0;
+  if (!eng || document.hidden || anyDialogOpen()) return;
+  const moving = st.screen !== "image";
+  const animated = !!(st.fx.live || st.fx.look?.live || st.adj.grain);
+  const pendingThumb = eng.hasPendingThumb();
+  if (!moving && !_dirty && !animated && !queue.length && !pendingThumb) return;
+  rafId = requestAnimationFrame(tick);
+  if (!ready()) return;
+  const gap = now - last, busy = now - touched < 300;
+  // On 60/90/120Hz phones with a 30fps camera, don't re-shade a duplicate video frame
+  const needDraw = _dirty || animated || (moving && (!watch || newFrame));
+  if (!needDraw) {
+    if (!busy && (pendingThumb || queue.length)) thumbs();
+    if (rec) recTick();
+    return;
+  }
+  const minGap = busy ? 14 : (watch && newFrame ? (lowEnd ? 25 : 20) : 30);
+  if (gap < minGap) return;
+  const t0 = performance.now();
+  last = now;
+  try {
+    feed();
+    const levEvery = lowEnd ? 10 : 6;
+    if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) {
+      if (st.screen === "image" ? levFresh : frames % levEvery === 0 || levFresh) levels();
+    }
+    frames++;
+    paint();
+    fit();
+    _dirty = false;
+    if (!busy) thumbs();
+    if (rec) recTick();
+  } catch (e) { console.error(e); }
+  // Bidirectional adaptive preview resolution: drops quickly on heavy shaders, recovers on light ones
+  if (moving && !rec && !busy) {
+    const dt = performance.now() - t0;
+    const cap = previewMax();
+    if ((gap > 44 && gap < 400) || dt > 22) {
+      slow++; fast = 0;
+      if (slow > 10 && st.long > 480) { st.long = Math.max(480, Math.round(st.long * .8)); slow = 0; }
+    } else if (gap <= 36 && dt < 12) {
+      slow = Math.max(0, slow - .5); fast++;
+      if (fast > 45 && st.long < cap) { st.long = Math.min(cap, Math.round(st.long * 1.12)); fast = 0; }
+    }
+  }
 }
+function measureStage() {
+  const r = $("stage").getBoundingClientRect();
+  stageW = r.width; stageH = r.height;
+  fit();
+}
+function fit() {
+  if (!stageW || !stageH) { const r = $("stage").getBoundingClientRect(); stageW = r.width; stageH = r.height; }
+  if (!view.width || !view.height || !stageW || !stageH) return;
+  const key = `${stageW | 0}x${stageH | 0}:${view.width}x${view.height}`;
+  if (key === fitKey) return;
+  fitKey = key;
+  const a = view.width / view.height;
+  let w = stageW, h = w / a;
+  if (h > stageH) { h = stageH; w = h * a; }
+  const W = Math.round(w) + "px", H = Math.round(h) + "px";
+  if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; }
+  drawGrid();
+}
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(measureStage).observe($("stage"));
+addEventListener("resize", () => { measureStage(); dirty = true; centerActiveInBar(false); });
+
+/* ---------- effect picker (viewport-only lazy async thumbnails + short-term cache) ---------- */
+let queue = [], thumbGen = 1, barScrollRaf = 0;
+const thumbCache = new Map();
+function clearThumbCache() {
+  thumbGen++;
+  for (const c of thumbCache.values()) freeCanvas(c);
+  thumbCache.clear();
+  eng?.cancelThumb();
+  queue = [];
+}
+function cacheThumb(fxId, W, H, data) {
+  let c = thumbCache.get(fxId);
+  if (!c) {
+    if (thumbCache.size >= 48) { const oldKey = thumbCache.keys().next().value; freeCanvas(thumbCache.get(oldKey)); thumbCache.delete(oldKey); }
+    c = document.createElement("canvas");
+    thumbCache.set(fxId, c);
+  }
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  c.getContext("2d").putImageData(new ImageData(data, W, H), 0, 0);
+  return c;
+}
+function thumbs() {
+  // 1. Collect any finished async GPU PBO thumbnail with zero pipeline stall
+  const done = eng.pollThumb();
+  if (done) {
+    const cached = cacheThumb(done.fxId, done.W, done.H, done.data);
+    const b = done.btn;
+    if (b && b.isConnected && b.dataset?.fx === done.fxId) {
+      const c = b.firstChild;
+      if (c.width !== done.W || c.height !== done.H) { c.width = done.W; c.height = done.H; }
+      c.getContext("2d").drawImage(cached, 0, 0);
+      b.dataset.td = String(thumbGen);
+    }
+  }
+  if (eng.hasPendingThumb()) return;
+  // 2. Kick off the next visible unrendered thumbnail
+  while (queue.length) {
+    const b = queue.shift();
+    if (!b || !b.isConnected || !b.dataset?.fx || b.dataset.td === String(thumbGen)) continue;
+    const fx = FX_MAP.get(b.dataset.fx); if (!fx) continue;
+    const f = framing(), [w, h] = dims(src()), a = w / h;
+    const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0;
+    const cols = fx.snap === "block" ? 12 : fx.snap === "text" ? 16 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .28)) : 100;
+    const own = fx.adj && adjust({ ...S0, ...fx.adj });
+    paint({ fx, thumb: true, thumbBtn: b, fixed: null, long: 96, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] });
+    return;
+  }
+}
+function queueVisibleThumbs() {
+  const bar = $("bar"), left = bar.scrollLeft - 180, right = bar.scrollLeft + bar.clientWidth + 180, mid = bar.scrollLeft + bar.clientWidth / 2;
+  const g = String(thumbGen);
+  const want = [];
+  for (const b of bar.children) {
+    if (!b.dataset?.fx || b.dataset.td === g) continue;
+    const x = b.offsetLeft, w = b.offsetWidth;
+    if (x + w >= left && x <= right) want.push(b);
+  }
+  if (!want.length) return;
+  want.sort((a, b) => Math.abs((a.offsetLeft + a.offsetWidth / 2) - mid) - Math.abs((b.offsetLeft + b.offsetWidth / 2) - mid));
+  queue = want;
+  wakeTick();
+}
+function refreshThumbs(invalidate = true) {
+  if (invalidate) clearThumbCache();
+  queueVisibleThumbs();
+}
+$("bar").addEventListener("scroll", () => {
+  if (barScrollRaf) return;
+  barScrollRaf = requestAnimationFrame(() => { barScrollRaf = 0; queueVisibleThumbs(); });
+}, { passive: true });
 // Favorites & last-session restore
 let favs = [];
-try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
+try { favs = JSON.parse(localStorage.favs || "[]").filter(id => FX_MAP.has(id)); } catch { }
 try {
   const savedAsp = +localStorage.lastAspect;
   if (savedAsp >= 0 && savedAsp < SHAPES.length) st.aspect = savedAsp;
-  const savedFx = localStorage.lastFx && ALL.find(f => f.id === localStorage.lastFx);
+  const savedFx = localStorage.lastFx && FX_MAP.get(localStorage.lastFx);
   if (savedFx) {
     st.fx = savedFx;
     if (savedFx.adj) {
@@ -146,15 +284,23 @@ function buildBar() {
     const p = document.createElement("p"); p.id = "barEmpty"; p.textContent = "Tap ★ on any look to pin it here.";
     $("bar").replaceChildren(p);
   } else {
-    $("bar").replaceChildren(...list.map(f => { const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name); b.setAttribute("aria-pressed", f === st.fx); const n = document.createElement("span"); n.textContent = f.name; b.append(document.createElement("canvas"), n); b.onclick = () => choose(f); return b; }));
+    const g = String(thumbGen);
+    $("bar").replaceChildren(...list.map(f => {
+      const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name); b.setAttribute("aria-pressed", f === st.fx);
+      const c = document.createElement("canvas");
+      const hit = thumbCache.get(f.id);
+      if (hit) { c.width = hit.width; c.height = hit.height; c.getContext("2d").drawImage(hit, 0, 0); b.dataset.td = g; }
+      const n = document.createElement("span"); n.textContent = f.name;
+      b.append(c, n); b.onclick = () => choose(f); return b;
+    }));
   }
   for (const c of $("cats").children) { const on = c.dataset.cat === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); }
-  centerActiveInBar(false); syncFavBtn(); if (list.length) refreshThumbs();
+  centerActiveInBar(false); syncFavBtn(); if (list.length) queueVisibleThumbs();
 }
 ["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) st.strength = 100; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
+let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = 100; if (!rec) { st.long = previewMax(); slow = fast = 0; } } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
-  if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; st.long = 1280; slow = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
+  if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; st.long = previewMax(); slow = fast = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
   else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect, false); }
   else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect, false); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); }
@@ -181,12 +327,12 @@ function syncVolumeShutter() {
     ms.setVolumeShutter({ enabled }).catch(() => { });
   }
 }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") { st.long = previewMax(); slow = fast = 0; } levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
   syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
-function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; picture = null; fed = []; newFrame = true; }
+function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); }
 function leave() { if (!rec) openCamera(); }
 $("back").onclick = leave;
 
@@ -199,11 +345,11 @@ async function openCamera(device) {
   const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; camSuspended = false; st.long = 1280; slow = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
+    stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
     t.onended = () => { if (mine === token && st.screen === "camera" && !document.hidden && !rec) openCamera(); };
     vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
     armVideoWatch(); fed = [];
-    toast(""); view.style.visibility = ""; levFresh = dirty = true; camReady(t); setTimeout(() => mine === token && refreshThumbs(), 900);
+    toast(""); view.style.visibility = ""; levFresh = dirty = true; camReady(t); setTimeout(() => mine === token && refreshThumbs(true), 700);
     hasHwTorch = !!t.getCapabilities?.().torch;
     const useScreenFlash = !hasHwTorch && st.facing === "user";
     $("torch").hidden = !hasHwTorch && !useScreenFlash;
@@ -249,7 +395,7 @@ $("openFile").onclick = $("pick").onclick = () => $("file").click();
 $("file").onchange = e => { load(e.target.files[0]); e.target.value = ""; };
 async function load(f) { if (!f || rec) return; clearSource(); const mine = token; noCam(""); url = URL.createObjectURL(f); toast("Opening…", 0);
   const asImage = async () => { const im = new Image(); im.src = url; await im.decode(); const k = Math.min(1, 2560 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas"); c.width = Math.max(1, im.naturalWidth * k | 0); c.height = Math.max(1, im.naturalHeight * k | 0); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); return c; };
-  try { if (f.type.startsWith("image/") || (!f.type && /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name))) { const c = await asImage(); if (mine !== token) return; picture = c; go("image"); view.style.visibility = ""; }
+  try { if (f.type.startsWith("image/") || (!f.type && /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name))) { const c = await asImage(); if (mine !== token) { freeCanvas(c); return; } picture = c; go("image"); view.style.visibility = ""; }
     else { st.sound = false; sync(); vid.muted = !ac; await new Promise((ok, no) => { vid.onloadeddata = ok; vid.onerror = no; vid.loop = true; vid.src = url; vid.load(); }); if (mine !== token) return; if (!vid.videoWidth) throw 0; go("video"); view.style.visibility = ""; await vid.play().catch(() => { }); playIcon(); }
     toast(""); } catch { if (mine !== token) return; openCamera().then(() => toast("This file can't be opened here. Try a JPG or PNG pix, or an MP4 (H.264) video.", 8000)); } }
 addEventListener("dragover", e => e.preventDefault()); addEventListener("drop", e => { e.preventDefault(); load(e.dataTransfer.files[0]); });
@@ -279,7 +425,9 @@ async function photo() { if (snapping || !ready()) return; snapping = true;
   try {
     const s = src(), [w, h] = dims(s);
     const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : st.photoMax);
-    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
+    freeCanvas(c);
+    if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
   } finally { snapping = false; } }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
 async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
@@ -319,8 +467,10 @@ async function booth() {
     x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = "#9aa6b5"; x.textAlign = "right";
     x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
     const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
+    freeCanvas(outC);
     if (blob) await finish(blob, stamp() + "-booth.jpg");
   } finally {
+    shots.forEach(freeCanvas);
     snapping = false;
     $("rectime").hidden = true; $("rectime").classList.remove("paused");
   }
@@ -336,7 +486,8 @@ async function record(file) {
   starting = true; const mine = token; let r;
   try { if (file) { await wire(); vid.pause(); vid.loop = false; if (vid.currentTime > 0) { const p = new Promise(k => vid.addEventListener("seeked", k, { once: true })); vid.currentTime = 0; await Promise.race([p, wait(3000)]); } if (mine !== token) return; }
     eng.upload(src()); paint(); const s = view.captureStream(30); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
-    r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: 14e6 }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0;
+    const bps = Math.round(Math.min(10e6, Math.max(3.5e6, view.width * view.height * 6.5)));
+    r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
     r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
@@ -365,8 +516,9 @@ $("recPause").onclick = () => {
     $("recPause").setAttribute("aria-label", "Pause recording");
   }
 };
-function recTick() { const n = performance.now(); if (rec.state === "recording") rec.ms += n - rec.last; rec.last = n; const s = rec.ms / 1000 | 0; const t = `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; $("rectime").textContent = rec.file ? `Saving ${Math.min(100, vid.currentTime / vid.duration * 100 | 0) || 0}%` : rec.state === "paused" ? `PAUSED ${t}` : t; }
+function recTick() { const n = performance.now(); if (rec.state === "recording") rec.ms += n - rec.last; rec.last = n; const s = rec.ms / 1000 | 0; const t = `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; const next = rec.file ? `Saving ${Math.min(100, vid.currentTime / vid.duration * 100 | 0) || 0}%` : rec.state === "paused" ? `PAUSED ${t}` : t; if (next !== lastRecText) { lastRecText = next; $("rectime").textContent = next; } }
 function suspendApp() {
+  sfx.suspend?.();
   if (rec && !rec.file) rec.stop();
   else if (rec) { rec.pause(); vid.pause(); }
   if (st.screen === "camera" && !rec && !openingCam) {
@@ -447,7 +599,9 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
       if (stacked) { x.textAlign = "left"; x.fillText(rightText, side, side + ih + chin * 0.68); }
       else { x.textAlign = "right"; x.fillText(rightText, W - side, cy); }
     }
-    return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+    const outB = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
+    freeCanvas(c);
+    return outB;
   }
 
   if (frame === "film35") {
@@ -478,7 +632,9 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
       x.font = `700 ${Math.round(base * 0.95)}px "Chakra Petch", system-ui, sans-serif`;
       x.textAlign = "right"; x.fillStyle = "#f5c542"; x.fillText(rightText, W - side, botY);
     }
-    return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+    const outB = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
+    freeCanvas(c);
+    return outB;
   }
 
   // Default "stamp": classic Y2K digicam overlay at bottom edge
@@ -505,7 +661,9 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
     if (stacked) { x.textAlign = "left"; x.fillText(rightText, pad, ih - pad); }
     else { x.textAlign = "right"; x.fillText(rightText, iw - pad, ih - pad); }
   }
-  return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+  const outB = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
+  freeCanvas(c);
+  return outB;
 }
 function syncWmUI(video) {
   $("wmbox").hidden = video;
@@ -516,15 +674,16 @@ function syncWmUI(video) {
 }
 function queueReframe(blob, mine, name) {
   clearTimeout(reframeT); ready2 = {};
-  const can = nativeApp || !!navigator.canShare?.({ files: [mine] });
-  if (!can) return;
-  reframeT = setTimeout(async () => {
+  // On native Android APK, sharing has no browser gesture timeout — generate Story/Post on demand only!
+  if (nativeApp || !navigator.canShare?.({ files: [mine] })) return;
+  const run = async () => {
     for (const [k, h] of [["story", 1920], ["post", 1350]]) {
       if (out !== mine) return;
       const f = await reframe(blob, 1080, h, name).catch(() => null);
       if (f && out === mine) ready2[k] = f; else return;
     }
-  }, 420);
+  };
+  reframeT = setTimeout(() => { if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 }); else run(); }, 900);
 }
 async function renderOut() {
   if (!origBlob || origBlob.type.startsWith("video")) return;
@@ -590,11 +749,11 @@ async function nativeTransfer(file, action) {
   const ms = window.Capacitor?.Plugins?.MediaSaver;
   if (!nativeApp || !ms || !file) return false;
   const mimeType = file.type || "image/jpeg";
-  // Stream large files (>= 2 MB, e.g. videos) in 1 MB chunks to avoid OOM in WebView bridge
-  if (file.size >= 2 * 1024 * 1024 && ms.beginUpload && ms.appendChunk && ms.finishUpload) {
+  // Stream large files (>= 1.5 MB, e.g. videos) in 512 KB chunks to avoid OOM on low-RAM Android devices
+  if (file.size >= 1.5 * 1024 * 1024 && ms.beginUpload && ms.appendChunk && ms.finishUpload) {
     const { id } = await ms.beginUpload({ filename: file.name, mimeType });
     try {
-      const CHUNK = 1024 * 1024;
+      const CHUNK = 512 * 1024;
       for (let off = 0; off < file.size; off += CHUNK) {
         const data = await blobToBase64(file.slice(off, off + CHUNK));
         await ms.appendChunk({ id, data });
@@ -628,8 +787,8 @@ async function share(f = out) {
 }
 // fits a photo into a story or post size, with a soft blurred copy of itself behind
 async function reframe(blob, W, H, name = origName || "pixelr.jpg") { const im = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), a = im.width / im.height; x.imageSmoothingQuality = "high";
-  if (Math.abs(a / (W / H) - 1) > .02) { const t = document.createElement("canvas"); t.width = 18; t.height = Math.round(18 * H / W); const k = Math.max(t.width / im.width, t.height / im.height); t.getContext("2d").drawImage(im, (t.width - im.width * k) / 2, (t.height - im.height * k) / 2, im.width * k, im.height * k); x.drawImage(t, -W * .06, -H * .06, W * 1.12, H * 1.12); x.fillStyle = "rgba(20,25,28,.35)"; x.fillRect(0, 0, W, H); }
-  const k = Math.min(W / im.width, H / im.height); x.drawImage(im, (W - im.width * k) / 2, (H - im.height * k) / 2, im.width * k, im.height * k); im.close(); const b = await new Promise(r => c.toBlob(r, "image/jpeg", .93)); return new File([b], name.replace(/\.jpg$/i, `-${H === 1920 ? "story" : "post"}.jpg`), { type: "image/jpeg" }); }
+  if (Math.abs(a / (W / H) - 1) > .02) { const t = document.createElement("canvas"); t.width = 18; t.height = Math.round(18 * H / W); const k = Math.max(t.width / im.width, t.height / im.height); t.getContext("2d").drawImage(im, (t.width - im.width * k) / 2, (t.height - im.height * k) / 2, im.width * k, im.height * k); x.drawImage(t, -W * .06, -H * .06, W * 1.12, H * 1.12); freeCanvas(t); x.fillStyle = "rgba(20,25,28,.35)"; x.fillRect(0, 0, W, H); }
+  const k = Math.min(W / im.width, H / im.height); x.drawImage(im, (W - im.width * k) / 2, (H - im.height * k) / 2, im.width * k, im.height * k); im.close(); const b = await new Promise(r => c.toBlob(r, "image/jpeg", .93)); freeCanvas(c); return new File([b], name.replace(/\.jpg$/i, `-${H === 1920 ? "story" : "post"}.jpg`), { type: "image/jpeg" }); }
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
@@ -651,7 +810,7 @@ function syncTex() { $("tex").hidden = st.fx.snap !== "block"; }
 function texNow(m) { $("texNow").textContent = m || (packName ? `Using ${packName}` : "Using the built-in blocks."); $("texReset").hidden = !packName; }
 function applyPack(tiles, name) { eng.useTiles(tiles); packName = name; dirty = true; refreshThumbs(); }
 $("tex").onclick = () => { texNow(); $("texbox").showModal(); syncVolumeShutter(); };
-$("texClose").onclick = () => $("texbox").close(); $("texbox").onclose = () => syncVolumeShutter(); $("texPick").onclick = () => $("packFile").click();
+$("texClose").onclick = () => $("texbox").close(); $("texbox").onclose = () => { syncVolumeShutter(); dirty = true; }; $("texPick").onclick = () => $("packFile").click();
 $("texReset").onclick = async () => { applyPack(null, ""); texNow(); try { await dropPack(); } catch { } };
 $("packFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) usePack(f); };
 async function usePack(f) { $("texPick").disabled = true; texNow("Reading blocks…");
@@ -711,7 +870,7 @@ $("setClose").onclick = () => { sfx.click(); $("settings").close(); };
 $("settings").onclose = () => { syncVolumeShutter(); dirty = true; };
 $("setSfx").onchange = e => { sfx.on = e.target.checked; syncSfx(); };
 $("setHaptics").onchange = e => { sfx.haptics = e.target.checked; };
-$("setMirror").onchange = e => { sfx.click(); st.mirror = e.target.checked; try { localStorage.mirror = st.mirror ? "1" : "0"; } catch { } dirty = true; };
+$("setMirror").onchange = e => { sfx.click(); st.mirror = e.target.checked; try { localStorage.mirror = st.mirror ? "1" : "0"; } catch { } refreshThumbs(true); dirty = true; };
 $("setLevel").onchange = async e => {
   sfx.click();
   if (e.target.checked && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
@@ -792,7 +951,7 @@ $("setReset").onclick = () => {
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
-  syncSfx(); setShape(0, false); syncSettingsUI();
+  syncSfx(); setShape(0, false); syncSettingsUI(); refreshThumbs(true);
   toast("Settings reset to defaults.", 2200);
 };
 
@@ -816,6 +975,15 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 14,
+    label: "v1.0.14",
+    items: [
+      ["Faster startup & smoother camera:", "Lazy-loaded block/emoji LUTs, zero-realloc WebGL frame uploads, and removed GPU-heavy live blur passes for silky performance on low-end phones."],
+      ["Async thumbnails & smart scaling:", "Filter thumbnails now render off-thread for visible slots with instant tab-switch caching, while live preview auto-scales without touching full-res photo quality."],
+      ["Lower battery & memory use:", "Pauses GPU rendering behind dialogs and idle photos, streams videos directly as Blobs in gallery storage, and uses adaptive recording bitrate."]
+    ]
+  },
   {
     build: 13,
     label: "v1.0.13",
@@ -885,6 +1053,7 @@ function openWhatsNew(entries, markBuild = null, title = "What's new") {
   $("whatsNew").onclose = () => {
     if (markBuild != null) { try { localStorage.seenBuild = String(markBuild); } catch { } }
     syncVolumeShutter();
+    dirty = true;
   };
   $("wnClose").onclick = () => { sfx.click(); $("whatsNew").close(); };
   if (!$("whatsNew").open) { $("whatsNew").showModal(); syncVolumeShutter(); }
@@ -900,5 +1069,5 @@ function maybeShowWhatsNew() {
   openWhatsNew(entries, current, entries.length > 1 ? `What's new (${entries.length} updates)` : "What's new");
 }
 
-function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
+function boot() { try { eng = new Engine(view); view.addEventListener("webglcontextrestored", () => { fed = []; levFresh = true; fitKey = ""; refreshThumbs(true); dirty = true; }); measureStage(); wakeTick(); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

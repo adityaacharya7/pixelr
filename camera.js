@@ -141,8 +141,19 @@ function resetProHw() {
 }
 $("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = 100; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
 
-/* accelerometer-powered pixel horizon level (no Euler gimbal lock when held upright) */
-let horOn = false, horAng = 0;
+/* accelerometer-powered pixel horizon level (decoupled from 60-200Hz sensor events via rAF) */
+let horOn = false, horAng = 0, horShown = 999, horLevel = false, horRaf = 0;
+const horEl = $("horizon"), horSpan = horEl.firstChild;
+function flushHorizon() {
+  horRaf = 0;
+  if (!horOn) return;
+  if (Math.abs(horAng - horShown) >= 0.2) {
+    horShown = horAng;
+    horSpan.style.transform = `rotate(${horAng.toFixed(1)}deg)`;
+  }
+  const lvl = Math.abs(horAng) <= 1.5;
+  if (lvl !== horLevel) { horLevel = lvl; horEl.classList.toggle("level", lvl); }
+}
 function onMotion(e) {
   const g = e.accelerationIncludingGravity;
   if (!g || g.x == null || g.y == null) return;
@@ -151,22 +162,32 @@ function onMotion(e) {
   if (oa === 90) { [ax, ay] = [-g.y, g.x]; }
   else if (oa === 270) { [ax, ay] = [g.y, -g.x]; }
   else if (oa === 180) { ax = -g.x; ay = -g.y; }
-  if (Math.hypot(ax, ay) < 2.2) return; // flat on table: hold angle
-  let tilt = Math.atan2(ax, ay) * (180 / Math.PI);
-  tilt = Math.max(-45, Math.min(45, tilt));
+  if (ax * ax + ay * ay < 4.84) return; // flat on table: hold angle
+  let tilt = Math.atan2(ax, ay) * 57.2957795;
+  if (tilt > 45) tilt = 45; else if (tilt < -45) tilt = -45;
   horAng += (tilt - horAng) * 0.22;
-  const el = $("horizon");
-  el.firstChild.style.transform = `rotate(${horAng.toFixed(1)}deg)`;
-  el.classList.toggle("level", Math.abs(horAng) <= 1.5);
+  if (!horRaf) horRaf = requestAnimationFrame(flushHorizon);
 }
 function syncHorizon(allow = true) {
   const show = allow && st.horizon && st.screen === "camera";
-  $("horizon").hidden = !show;
-  if (show && !horOn) { addEventListener("devicemotion", onMotion); horOn = true; }
-  else if (!show && horOn) { removeEventListener("devicemotion", onMotion); horOn = false; }
+  horEl.hidden = !show;
+  if (show && !horOn) { addEventListener("devicemotion", onMotion, { passive: true }); horOn = true; }
+  else if (!show && horOn) { removeEventListener("devicemotion", onMotion); horOn = false; if (horRaf) { cancelAnimationFrame(horRaf); horRaf = 0; } }
 }
 syncHorizon();
 
-/* live brightness graph for Pro mode */
-function histogram(v) { const c = $("histo"), x = c.getContext("2d"), n = new Uint16Array(64); for (const a of v) n[Math.min(63, a / 4 | 0)]++; const m = Math.max(12, [...n].sort((a, b) => b - a)[2]); x.clearRect(0, 0, 128, 48); x.fillStyle = "#fff"; n.forEach((a, i) => { const h = Math.min(46, a / m * 44); x.fillRect(i * 2, 48 - h, 2, h); }); if (n[63] > 90) { x.fillStyle = "#ff6a55"; x.fillRect(122, 0, 6, 6); } if (n[0] > 90) { x.fillStyle = "#6fb7ff"; x.fillRect(0, 0, 6, 6); } }
+/* live brightness graph for Pro mode (reusable bins + cached 2D context: zero GC) */
+const histoBins = new Uint16Array(64), histoCtx = $("histo").getContext("2d");
+function histogram(v) {
+  histoBins.fill(0);
+  for (let i = 0; i < v.length; i++) { const b = v[i] >> 2; histoBins[b > 63 ? 63 : b < 0 ? 0 : b]++; }
+  // 3rd largest bin without sorting/allocating
+  let m1 = 0, m2 = 0, m3 = 0;
+  for (let i = 0; i < 64; i++) { const a = histoBins[i]; if (a >= m1) { m3 = m2; m2 = m1; m1 = a; } else if (a >= m2) { m3 = m2; m2 = a; } else if (a > m3) m3 = a; }
+  const m = m3 > 12 ? m3 : 12, x = histoCtx;
+  x.clearRect(0, 0, 128, 48); x.fillStyle = "#fff";
+  for (let i = 0; i < 64; i++) { const h = Math.min(46, histoBins[i] / m * 44); if (h >= 0.5) x.fillRect(i * 2, 48 - h, 2, h); }
+  if (histoBins[63] > 90) { x.fillStyle = "#ff6a55"; x.fillRect(122, 0, 6, 6); }
+  if (histoBins[0] > 90) { x.fillStyle = "#6fb7ff"; x.fillRect(0, 0, 6, 6); }
+}
 boot();

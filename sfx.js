@@ -49,9 +49,11 @@ const sfx = (() => {
     s.stop(t + dur + 0.01);
   }
 
-  const noMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const motionQ = matchMedia("(prefers-reduced-motion:reduce)");
+  let reducedMotion = motionQ.matches;
+  motionQ.addEventListener?.("change", e => { reducedMotion = e.matches; });
   function vibe(style = "light") {
-    if (!hapticsOn || noMotion()) return;
+    if (!hapticsOn || reducedMotion) return;
     const ms = window.Capacitor?.Plugins?.MediaSaver;
     if (window.Capacitor?.isNativePlatform?.() && ms?.haptic) {
       ms.haptic({ style }).catch(() => { });
@@ -145,6 +147,10 @@ const sfx = (() => {
     // Warm confirmation blip for saves / gallery open
     pop() {
       tone(520, 680, 0.04, { type: "triangle", gain: 0.05 });
+    },
+
+    suspend() {
+      if (ctx && ctx.state === "running") ctx.suspend().catch(() => { });
     }
   };
 })();

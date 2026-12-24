@@ -49,6 +49,25 @@ public class MediaSaverPlugin extends Plugin {
     private static final String ALBUM = "Pixelr";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Map<String, UploadSession> uploads = new ConcurrentHashMap<>();
+    private Vibrator cachedVibrator;
+    private boolean hasVibrator;
+
+    @Override
+    public void load() {
+        super.load();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                cachedVibrator = vm != null ? vm.getDefaultVibrator() : null;
+            } else {
+                cachedVibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            hasVibrator = cachedVibrator != null && cachedVibrator.hasVibrator();
+        } catch (Exception ignored) {
+            cachedVibrator = null;
+            hasVibrator = false;
+        }
+    }
 
     private static final class UploadSession {
         final File file;
@@ -360,30 +379,23 @@ public class MediaSaverPlugin extends Plugin {
 
     @PluginMethod
     public void haptic(PluginCall call) {
+        if (!hasVibrator || cachedVibrator == null) {
+            call.resolve();
+            return;
+        }
         String style = call.getString("style", "light");
         try {
-            Vibrator vib;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                vib = vm != null ? vm.getDefaultVibrator() : null;
-            } else {
-                vib = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
-            }
-            if (vib == null || !vib.hasVibrator()) {
-                call.resolve();
-                return;
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 int effect = VibrationEffect.EFFECT_TICK;
                 if ("heavy".equals(style)) effect = VibrationEffect.EFFECT_HEAVY_CLICK;
                 else if ("medium".equals(style) || "light".equals(style)) effect = VibrationEffect.EFFECT_CLICK;
-                vib.vibrate(VibrationEffect.createPredefined(effect));
+                cachedVibrator.vibrate(VibrationEffect.createPredefined(effect));
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 long ms = "heavy".equals(style) ? 28 : "medium".equals(style) ? 18 : 10;
-                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                cachedVibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
             } else {
                 long ms = "heavy".equals(style) ? 28 : "medium".equals(style) ? 18 : 10;
-                vib.vibrate(ms);
+                cachedVibrator.vibrate(ms);
             }
         } catch (Exception ignored) {
             // Haptics are optional; never fail caller
