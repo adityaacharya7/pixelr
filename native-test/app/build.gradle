@@ -1,0 +1,26 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.pixelr.nativetest"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.pixelr.nativetest" // its own id, so it installs beside the real app
+        minSdk 24
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "stage1-" + (System.getenv("GITHUB_RUN_NUMBER") ?: "dev")
+    }
+    buildTypes {
+        // optimised like a real release, but signed with the throwaway debug key
+        release { minifyEnabled false; signingConfig signingConfigs.debug }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    def camerax = "1.4.2"
+    implementation "androidx.camera:camera-core:$camerax"
+    implementation "androidx.camera:camera-camera2:$camerax"
+    implementation "androidx.camera:camera-lifecycle:$camerax"
+    implementation "androidx.activity:activity:1.9.2"
+}
