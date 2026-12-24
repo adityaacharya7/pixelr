@@ -137,14 +137,27 @@ button:disabled {
   outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
-#vid {
-  position: fixed;
+#vidWrap {
+  grid-area: 1 / 1;
   width: 2px;
   height: 2px;
-  opacity: 0;
+  opacity: 0.005;
+  overflow: hidden;
   pointer-events: none;
-  left: 0;
-  top: 0;
+  z-index: 0;
+}
+#vid {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+}
+body.raw-cam #vidWrap {
+  opacity: 1;
+}
+body.raw-cam #view {
+  opacity: 0;
 }
 
 /* ---------- Minecraft-beveled gunmetal hardware keycaps ---------- */

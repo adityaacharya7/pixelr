@@ -17,7 +17,7 @@ const TIMERS = [0, 3, 5, 10, 15, 30];
 let hasHwTorch = false;
 const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
 const FX_MAP = new Map(ALL.map(f => [f.id, f]));
-const lowEnd = ((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3);
+const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
 function anyDialogOpen() { return $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open; }
@@ -80,6 +80,23 @@ function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100] }; };
 const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
+const nativeLive = () => st.screen === "camera" && ready() && !rec && (st.peek || (st.fx === FX[0] && untouched()));
+let rawCamOn = false;
+function syncRawCam() {
+  const on = nativeLive();
+  if (on !== rawCamOn) {
+    rawCamOn = on;
+    body.classList.toggle("raw-cam", on);
+    if (!on) { const vw = $("vidWrap"); vw.style.width = ""; vw.style.height = ""; vid.style.transform = ""; }
+    fitKey = "";
+  }
+  if (on) {
+    const z = digital(), m = mirrored();
+    const tr = m ? `scale(${-z}, ${z})` : z > 1 ? `scale(${z})` : "";
+    if (vid.style.transform !== tr) vid.style.transform = tr;
+  }
+  return on;
+}
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = (st.sizes[fx.id] ?? 50) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
   return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
@@ -119,17 +136,31 @@ function tick(now) {
   const t0 = performance.now();
   last = now;
   try {
-    feed();
-    const levEvery = lowEnd ? 10 : 6;
-    if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) {
-      if (st.screen === "image" ? levFresh : frames % levEvery === 0 || levFresh) levels();
+    const isRaw = syncRawCam();
+    if (isRaw) {
+      fit();
+      _dirty = false;
+      const needThumb = !busy && (pendingThumb || queue.length);
+      const needPro = st.mode === "pro" && (frames % (lowEnd ? 10 : 6) === 0 || levFresh);
+      if (needThumb || needPro) {
+        feed();
+        if (needPro) levels();
+        if (needThumb) thumbs();
+      }
+      frames++;
+    } else {
+      feed();
+      const levEvery = lowEnd ? 10 : 6;
+      if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) {
+        if (st.screen === "image" ? levFresh : frames % levEvery === 0 || levFresh) levels();
+      }
+      frames++;
+      paint();
+      fit();
+      _dirty = false;
+      if (!busy) thumbs();
+      if (rec) recTick();
     }
-    frames++;
-    paint();
-    fit();
-    _dirty = false;
-    if (!busy) thumbs();
-    if (rec) recTick();
   } catch (e) { console.error(e); }
   // Bidirectional adaptive preview resolution: drops quickly on heavy shaders, recovers on light ones
   if (moving && !rec && !busy) {
@@ -152,15 +183,22 @@ function measureStage() {
 }
 function fit() {
   if (!stageW || !stageH) { const r = $("stage").getBoundingClientRect(); stageW = r.width; stageH = r.height; }
-  if (!view.width || !view.height || !stageW || !stageH) return;
-  const key = `${stageW | 0}x${stageH | 0}:${view.width}x${view.height}`;
+  if (!stageW || !stageH) return;
+  let a = 0;
+  if (rawCamOn && ready()) a = framing().aspect;
+  else if (view.width && view.height) a = view.width / view.height;
+  if (!a) return;
+  const key = `${stageW | 0}x${stageH | 0}:${Math.round(a * 1000)}:${rawCamOn ? 1 : 0}`;
   if (key === fitKey) return;
   fitKey = key;
-  const a = view.width / view.height;
   let w = stageW, h = w / a;
   if (h > stageH) { h = stageH; w = h * a; }
   const W = Math.round(w) + "px", H = Math.round(h) + "px";
   if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; }
+  if (rawCamOn) {
+    const vw = $("vidWrap");
+    if (vw.style.width !== W || vw.style.height !== H) { vw.style.width = W; vw.style.height = H; }
+  }
   drawGrid();
 }
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(measureStage).observe($("stage"));
@@ -310,7 +348,7 @@ let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) {
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); }
   centerActiveInBar(true);
   syncFavBtn();
-  $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
+  $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); syncRawCam(); fit(); }
 function setShape(i, persist = true) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); if (persist) { try { localStorage.lastAspect = i; } catch { } if (st.saved) st.saved.aspect = i; } dirty = true; }
 setShape(st.aspect, false);
 $("aspect").onclick = () => { sfx.click(); setShape((st.aspect + 1) % SHAPES.length, true); };
@@ -336,7 +374,7 @@ function go(screen) { st.screen = screen; body.dataset.screen = screen; if (scre
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
-function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); }
+function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); syncRawCam(); }
 function leave() { if (!rec) openCamera(); }
 $("back").onclick = leave;
 
@@ -467,9 +505,22 @@ async function snapCanvas(longSize) {
   if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); }
   sfx.shutter();
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
-  eng.upload(s); paint({ long: longSize });
-  const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0);
-  paint(); dirty = true;
+  const c = document.createElement("canvas");
+  // Direct native capture for untouched Original camera: bypasses WebGL sRGB conversion completely
+  if (st.screen === "camera" && st.fx === FX[0] && untouched()) {
+    const [vw, vh] = dims(vid), cr = framing().crop;
+    const sx = Math.min(cr[0], cr[0] + cr[2]) * vw, sy = cr[1] * vh, sw = Math.abs(cr[2]) * vw, sh = cr[3] * vh;
+    const k = Math.min(1, longSize / Math.max(sw, sh));
+    c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
+    const x = c.getContext("2d");
+    if (cr[2] < 0) { x.translate(c.width, 0); x.scale(-1, 1); }
+    x.drawImage(vid, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  } else {
+    eng.upload(s); paint({ long: longSize });
+    c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0);
+    paint();
+  }
+  dirty = true;
   if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120);
   return c;
 }
@@ -545,13 +596,13 @@ async function record(file) {
     const bps = Math.round(Math.min(14e6, Math.max(3.5e6, view.width * view.height * (recFps >= 60 ? 7.5 : 4.5))));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; dirty = true; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
+    r.onstop = () => { rec = null; syncRawCam(); dirty = true; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
     if (!file) sfx.recStart();
     setMenu(false);
-    rec = r; r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; $("rectime").classList.remove("paused");
+    rec = r; syncRawCam(); r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; $("rectime").classList.remove("paused");
     if (!file && typeof r.pause === "function") { $("recPause").hidden = false; icon($("recPause"), "pause"); $("recPause").setAttribute("aria-label", "Pause recording"); }
     navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
@@ -1069,6 +1120,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 16,
+    label: "v1.0.16",
+    items: [
+      ["100% native Original camera:", "Original mode and hold-to-compare now display and capture the raw hardware camera feed directly, bypassing WebGL completely so iPhone & Android get true native color with zero filter bleed."],
+      ["iPhone & PWA fixes:", "Fixed iOS WebKit WebGL2 video texture upload, stopped classifying iPhones as low-end devices, and ensured Home Screen web apps always pull fresh updates online."]
+    ]
+  },
   {
     build: 15,
     label: "v1.0.15",

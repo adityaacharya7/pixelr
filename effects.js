@@ -220,7 +220,10 @@ class Engine {
     this.srcW = this.srcH = 0;
     this.tb = null; this.tbArr = null;
     this._dateAt = -1e9; this._day = 1; this._mon = 1; this._yr = 26;
-    gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     this.vs = this.shader(gl.VERTEX_SHADER, `#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`);
     // ultra-fast passthrough crop/flip when no adjustments or levels are active
@@ -308,7 +311,9 @@ o=vec4(clamp(c,0.,1.),1);}`);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); if (!q.ok) { gl.bufferData(gl.PIXEL_PACK_BUFFER, 9216, gl.STREAM_READ); q.ok = true; } gl.readPixels(0, 0, 48, 48, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); q.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return got; }
   upload(source) { const gl = this.gl, sw = source.videoWidth || source.width || 0, sh = source.videoHeight || source.height || 0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
-    if (sw > 0 && sw === this.srcW && sh === this.srcH) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    // iOS WebKit has color/stale-frame quirks with texSubImage2D on HTMLVideoElement; always use texImage2D there
+    const useSub = sw > 0 && sw === this.srcW && sh === this.srcH && !(typeof iOS !== "undefined" && iOS && source instanceof HTMLVideoElement);
+    if (useSub) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
     else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); this.srcW = sw; this.srcH = sh; } }
   buffer(name, W, H, mip) { const gl = this.gl; let b = this.bufs[name]; if (b && b.W === W && b.H === H) return b;
     if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); }
