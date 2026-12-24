@@ -3,6 +3,7 @@ name: Build Pixelr with native camera (test)
 on:
   push:
     branches: [native-camera]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -59,7 +60,9 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+  # slow, so only when started by hand from the Actions page
   emulator:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     strategy:
       fail-fast: false
