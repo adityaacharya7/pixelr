@@ -24,7 +24,7 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.20-native.%s", build: 20, sha: "%s" };\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > build-info.js
+          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.21-native.%s", build: 21, sha: "%s" };\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > build-info.js
           npm ci && npm run cap:sync
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
@@ -33,8 +33,8 @@ jobs:
       # same version code as the current release, so either one can be installed over the other without losing photos
       - name: Build
         env:
-          PIXELR_VERSION_CODE: 20
-          PIXELR_VERSION_NAME: 1.0.20-native.${{ github.run_number }}
+          PIXELR_VERSION_CODE: 21
+          PIXELR_VERSION_NAME: 1.0.21-native.${{ github.run_number }}
           PIXELR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PIXELR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           PIXELR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

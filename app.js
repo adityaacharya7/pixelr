@@ -1186,6 +1186,15 @@ addEventListener("keydown", e => {
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
   {
+    build: 21,
+    label: "v1.0.21",
+    items: [
+      ["New native camera on Android:", "The Android app now draws the camera feed itself instead of going through a web view, so the rear camera is smoother and holds its frame rate better in dim light."],
+      ["Real photo stills on Android:", "Pix are taken as proper camera stills instead of video frames."],
+      ["Live filter thumbnails on Android:", "The filter previews now keep up with what your camera sees."]
+    ]
+  },
+  {
     build: 20,
     label: "v1.0.20",
     items: [
