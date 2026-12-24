@@ -70,7 +70,7 @@ const nat = (() => {
         pcx.drawImage(im, 0, 0); newFrame = true; if (!N.live) { N.live = true; dirty = true; } firstFrame?.(); wakeTick();
       } catch (e) { console.warn(e); }
     });
-    P.addListener("failure", m => { console.error("native camera: " + m.message); lastSpec = ""; });
+    P.addListener("failure", m => { console.error("native camera: " + m.message); N.fault = String(m.message).slice(0, 160); lastSpec = ""; });
     // Android threw the graphics away while the app was in the background
     P.addListener("reset", () => { sent.clear(); lastSpec = ""; if (N.on && !rec) openCamera(); });
     P.addListener("recordError", () => { if (rec?.native) { rec.failed = true; rec.stop(); } });

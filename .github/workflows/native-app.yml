@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, looks1, looks2]
+        part: [screen, core, looks1, looks2]
     env:
       PART: ${{ matrix.part }}
     runs-on: ubuntu-latest

@@ -1066,7 +1066,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
   syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
-  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps` : ""}`;
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
   $("setReset").textContent = "Reset all settings";
 }
 $("setBtn").onclick = () => {

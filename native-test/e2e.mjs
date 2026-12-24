@@ -50,6 +50,7 @@ await step("opens natively", async () => {
   return { on: nat.on, live: nat.live, info: nat.info, rate: nat.rate, thumbs: document.querySelectorAll("#bar [data-td]").length };
 }, o => o.on && o.live && o.rate?.drawn > 0);
 if (core) await screen("feed is visible on screen");
+if (part === "screen") process.exit(bad ? 1 : 0);
 // likeness: correlation between the native picture and the same look drawn by the web engine from the small live copy
 if (looks) await step("all looks match the web version", async () => {
   const low = []; let sum = 0, worst = 1; st.long = 240;
