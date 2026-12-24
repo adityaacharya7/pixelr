@@ -1430,6 +1430,8 @@ body:not([data-screen="camera"]) #brand,
   aspect-ratio: 1;
   background: var(--well);
   border-radius: 2px;
+  content-visibility: auto;
+  contain-intrinsic-size: 120px 120px;
   box-shadow:
     inset var(--b) var(--b) var(--well-shade),
     inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);

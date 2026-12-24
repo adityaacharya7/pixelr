@@ -69,11 +69,11 @@ addEventListener("resize", () => dirty = true);
 
 /* ---------- effect picker ---------- */
 let queue = [];
-function thumbs() { const b = queue.shift(); if (!b || !b.isConnected) return; const fx = ALL.find(f => f.id === b.dataset.fx), f = framing(), [w, h] = dims(src()), a = w / h;
+function thumbs() { const b = queue.shift(); if (!b || !b.isConnected || !b.dataset?.fx) return; const fx = ALL.find(f => f.id === b.dataset.fx); if (!fx) return; const f = framing(), [w, h] = dims(src()), a = w / h;
   const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0; const cols = fx.snap === "block" ? 15 : fx.snap === "text" ? 18 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .32)) : 100, own = fx.adj && adjust({ ...S0, ...fx.adj });
   const im = paint({ fx, thumb: true, fixed: null, long: 132, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] }); if (!im) return;
   const c = b.firstChild; c.width = im.width; c.height = im.height; c.getContext("2d").putImageData(im, 0, 0); }
-function refreshThumbs() { queue = [...$("bar").children]; dirty = true; }
+function refreshThumbs() { queue = [...$("bar").children].filter(b => b.dataset?.fx); dirty = true; }
 // Favorites & last-session restore
 let favs = [];
 try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
@@ -220,13 +220,18 @@ async function snapCanvas(longSize) {
   if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120);
   return c;
 }
-async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return;
-  const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : 2400);
-  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg"); }
+let snapping = false;
+async function photo() { if (snapping || !ready()) return; snapping = true;
+  try {
+    const s = src(), [w, h] = dims(s);
+    const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : 2400);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
+  } finally { snapping = false; } }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
 async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
 async function booth() {
-  if (counting || !ready()) return;
+  if (snapping || counting || !ready()) return;
+  snapping = true;
   const mine = token, shots = [];
   $("rectime").hidden = false; $("rectime").classList.add("paused");
   try {
@@ -237,35 +242,36 @@ async function booth() {
       shots.push(await snapCanvas(1280));
       if (n < 4) await wait(260);
     }
+    if (shots.length < 4 || mine !== token) return;
+    // Stitch 4 frames into a classic vertical photo booth strip (1080px wide)
+    const W = 1080, pad = 42, gap = 26, foot = 112, fw = W - pad * 2;
+    const aspect = Math.max(0.75, Math.min(1.5, shots[0].width / shots[0].height));
+    const fh = Math.round(fw / aspect);
+    const H = pad + fh * 4 + gap * 3 + foot;
+    const outC = document.createElement("canvas"); outC.width = W; outC.height = H;
+    const x = outC.getContext("2d");
+    x.fillStyle = "#181c22"; x.fillRect(0, 0, W, H);
+    x.strokeStyle = "#3a434f"; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4);
+    shots.forEach((sc, i) => {
+      const y = pad + i * (fh + gap);
+      x.fillStyle = "#0b0d10"; x.fillRect(pad - 3, y - 3, fw + 6, fh + 6);
+      const k = Math.max(fw / sc.width, fh / sc.height), sw = fw / k, sh = fh / k;
+      x.drawImage(sc, (sc.width - sw) / 2, (sc.height - sh) / 2, sw, sh, pad, y, fw, fh);
+    });
+    x.textBaseline = "middle";
+    const fy = H - foot / 2;
+    x.font = '700 30px "Silkscreen", ui-monospace, monospace'; x.fillStyle = "#f5c542"; x.textAlign = "left";
+    x.fillText("PIXELR", pad, fy);
+    x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = "#9aa6b5"; x.textAlign = "right";
+    x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
+    const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
+    if (blob) await finish(blob, stamp() + "-booth.jpg");
   } finally {
+    snapping = false;
     $("rectime").hidden = true; $("rectime").classList.remove("paused");
   }
-  if (shots.length < 4 || mine !== token) return;
-  // Stitch 4 frames into a classic vertical photo booth strip (1080px wide)
-  const W = 1080, pad = 42, gap = 26, foot = 112, fw = W - pad * 2;
-  const aspect = Math.max(0.75, Math.min(1.5, shots[0].width / shots[0].height));
-  const fh = Math.round(fw / aspect);
-  const H = pad + fh * 4 + gap * 3 + foot;
-  const outC = document.createElement("canvas"); outC.width = W; outC.height = H;
-  const x = outC.getContext("2d");
-  x.fillStyle = "#181c22"; x.fillRect(0, 0, W, H);
-  x.strokeStyle = "#3a434f"; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4);
-  shots.forEach((sc, i) => {
-    const y = pad + i * (fh + gap);
-    x.fillStyle = "#0b0d10"; x.fillRect(pad - 3, y - 3, fw + 6, fh + 6);
-    const k = Math.max(fw / sc.width, fh / sc.height), sw = fw / k, sh = fh / k;
-    x.drawImage(sc, (sc.width - sw) / 2, (sc.height - sh) / 2, sw, sh, pad, y, fw, fh);
-  });
-  x.textBaseline = "middle";
-  const fy = H - foot / 2;
-  x.font = '700 30px "Silkscreen", ui-monospace, monospace'; x.fillStyle = "#f5c542"; x.textAlign = "left";
-  x.fillText("PIXELR", pad, fy);
-  x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = "#9aa6b5"; x.textAlign = "right";
-  x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
-  const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
-  if (blob) await finish(blob, stamp() + "-booth.jpg");
 }
-$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting) { countCancel = true; sfx.click(); return; } if (!ready()) return; if (st.mode === "booth") return booth(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -310,7 +316,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { if 
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play(); } if (st.screen === "camera" && stream?.getVideoTracks()[0]?.readyState === "ended") openCamera(); else if (st.screen === "camera") vid.play().catch(() => { }); dirty = true; });
 
 /* ---------- result, print frames & watermark ---------- */
-let out = null, outUrl = null, origBlob = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0, wmFrame = "none";
+let out = null, outUrl = null, origBlob = null, origBmp = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0, reframeT = 0, wmFrame = "none";
 try {
   wmFrame = localStorage.wmFrame || (localStorage.wmOn === "1" ? "stamp" : "none");
   if (!["none", "stamp", "polaroid", "film35"].includes(wmFrame)) wmFrame = "none";
@@ -324,7 +330,8 @@ function wmFmtTime(ts) {
   return `${p(d.getDate())} ${mo} '${String(d.getFullYear()).slice(-2)}  ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 async function stampWatermark(blob, ts, frame = wmFrame) {
-  const im = await createImageBitmap(blob), iw = im.width, ih = im.height;
+  const owned = !origBmp;
+  const im = origBmp || await createImageBitmap(blob), iw = im.width, ih = im.height;
   const name = $("wmName").value.trim(), loc = $("wmLoc").value.trim(), showTime = $("wmTime").checked;
   const rightParts = [];
   if (loc) rightParts.push(loc);
@@ -340,7 +347,7 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
     c.width = W; c.height = H; x = c.getContext("2d");
     x.fillStyle = "#f4f1e8"; x.fillRect(0, 0, W, H);
     x.fillStyle = "#dad5c8"; x.fillRect(side - 2, side - 2, iw + 4, ih + 4);
-    x.drawImage(im, side, side, iw, ih); im.close();
+    x.drawImage(im, side, side, iw, ih); if (owned) im.close();
     const base = Math.max(18, Math.round(Math.min(iw, ih) * 0.028));
     const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
     const fMeta = `700 ${Math.round(base * 0.86)}px "Chakra Petch", system-ui, sans-serif`;
@@ -367,7 +374,7 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
     c.width = W; c.height = H; x = c.getContext("2d");
     x.fillStyle = "#101317"; x.fillRect(0, 0, W, H);
     x.fillStyle = "#2b323b"; x.fillRect(side - 2, bar - 2, iw + 4, ih + 4);
-    x.drawImage(im, side, bar, iw, ih); im.close();
+    x.drawImage(im, side, bar, iw, ih); if (owned) im.close();
     // Sprocket holes along top and bottom film borders
     const sh = Math.round(bar * 0.42), sw = Math.round(sh * 0.72), pitch = Math.round(sw * 2.2);
     const syTop = Math.round(bar * 0.16), syBot = H - syTop - sh;
@@ -393,7 +400,7 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
 
   // Default "stamp": classic Y2K digicam overlay at bottom edge
   c.width = iw; c.height = ih; x = c.getContext("2d");
-  x.drawImage(im, 0, 0); im.close();
+  x.drawImage(im, 0, 0); if (owned) im.close();
   const base = Math.max(18, Math.round(Math.min(iw, ih) * 0.025)), pad = Math.round(base * 0.95);
   const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
   const fMeta = `700 ${Math.round(base * 0.84)}px "Chakra Petch", system-ui, sans-serif`;
@@ -424,9 +431,26 @@ function syncWmUI(video) {
   $("wmTimeWrap").hidden = !on;
   document.querySelectorAll("#frameBar button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
 }
+function queueReframe(blob, mine, name) {
+  clearTimeout(reframeT); ready2 = {};
+  const can = nativeApp || !!navigator.canShare?.({ files: [mine] });
+  if (!can) return;
+  reframeT = setTimeout(async () => {
+    for (const [k, h] of [["story", 1920], ["post", 1350]]) {
+      if (out !== mine) return;
+      const f = await reframe(blob, 1080, h, name).catch(() => null);
+      if (f && out === mine) ready2[k] = f; else return;
+    }
+  }, 420);
+}
 async function renderOut() {
   if (!origBlob) return;
   const seq = ++wmSeq, video = origBlob.type.startsWith("video"), useWm = !video && wmFrame !== "none";
+  if (!video && !origBmp && useWm) {
+    const bmp = await createImageBitmap(origBlob).catch(() => null);
+    if (seq !== wmSeq || !origBlob) { bmp?.close(); return; }
+    origBmp = bmp;
+  }
   const activeBlob = useWm ? await stampWatermark(origBlob, origTime, wmFrame) : origBlob;
   if (seq !== wmSeq || !origBlob) return;
   if (outUrl) URL.revokeObjectURL(outUrl);
@@ -434,8 +458,7 @@ async function renderOut() {
   outUrl = URL.createObjectURL(activeBlob);
   const img = $("shot").querySelector("img");
   if (img) img.src = outUrl;
-  const can = nativeApp || !!navigator.canShare?.({ files: [out] }), mine = out; ready2 = {};
-  if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(activeBlob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
+  if (!video) queueReframe(activeBlob, out, origName);
 }
 function saveWmPrefs() {
   try {
@@ -504,23 +527,23 @@ async function share(f = out) {
   try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } }
 }
 // fits a photo into a story or post size, with a soft blurred copy of itself behind
-async function reframe(blob, W, H) { const im = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), a = im.width / im.height; x.imageSmoothingQuality = "high";
+async function reframe(blob, W, H, name = origName || "pixelr.jpg") { const im = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), a = im.width / im.height; x.imageSmoothingQuality = "high";
   if (Math.abs(a / (W / H) - 1) > .02) { const t = document.createElement("canvas"); t.width = 18; t.height = Math.round(18 * H / W); const k = Math.max(t.width / im.width, t.height / im.height); t.getContext("2d").drawImage(im, (t.width - im.width * k) / 2, (t.height - im.height * k) / 2, im.width * k, im.height * k); x.drawImage(t, -W * .06, -H * .06, W * 1.12, H * 1.12); x.fillStyle = "rgba(20,25,28,.35)"; x.fillRect(0, 0, W, H); }
-  const k = Math.min(W / im.width, H / im.height); x.drawImage(im, (W - im.width * k) / 2, (H - im.height * k) / 2, im.width * k, im.height * k); im.close(); const b = await new Promise(r => c.toBlob(r, "image/jpeg", .93)); return new File([b], out.name.replace(".jpg", `-${H === 1920 ? "story" : "post"}.jpg`), { type: "image/jpeg" }); }
+  const k = Math.min(W / im.width, H / im.height); x.drawImage(im, (W - im.width * k) / 2, (H - im.height * k) / 2, im.width * k, im.height * k); im.close(); const b = await new Promise(r => c.toBlob(r, "image/jpeg", .93)); return new File([b], name.replace(/\.jpg$/i, `-${H === 1920 ? "story" : "post"}.jpg`), { type: "image/jpeg" }); }
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
-function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); if (origBmp) { origBmp.close(); origBmp = null; } clearTimeout(reframeT); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
   syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
   $("rAlt").textContent = "Download"; $("rAlt").onclick = download; $("rAlt").hidden = !viaShare; $("sharebox").hidden = !can;
   if (!video && wmFrame !== "none") renderOut();
-  else if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(blob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
-  $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { $("saveHint").textContent = hint; share((!video && ready2[kind]) || out); }; return b; }));
+  else if (!video) queueReframe(blob, mine, name);
+  $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { $("saveHint").textContent = hint; if (!video && kind && !ready2[kind] && out) ready2[kind] = await reframe(out, 1080, kind === "story" ? 1920 : 1350, origName).catch(() => null); share((!video && ready2[kind]) || out); }; return b; }));
   $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); }
 $("rBack").onclick = () => $("result").close();
-$("result").onclose = () => { wmSeq++; origBlob = null; $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
+$("result").onclose = () => { wmSeq++; clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";

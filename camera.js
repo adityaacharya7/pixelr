@@ -59,7 +59,7 @@ function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) retur
   if (q.expDrag) { const box = $("focus"); box.classList.remove("exp-drag", "on"); void box.offsetWidth; box.classList.add("on"); return; }
   if (q.used || e.type !== "pointerup") return;
   const dx = e.clientX - q.x, dy = e.clientY - q.y;
-  if (q.moved) { if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) { const l = looksIn(st.fx === FX[0] ? st.cat : st.fx.cat); if (l.length) choose(l[(l.indexOf(st.fx) + (dx < 0 ? 1 : -1) + l.length) % l.length]); } }
+  if (q.moved) { if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) { const l = looksIn(st.cat === "Favs" ? "Favs" : st.fx === FX[0] ? st.cat : st.fx.cat); if (l.length) choose(l[(l.indexOf(st.fx) + (dx < 0 ? 1 : -1) + l.length) % l.length]); } }
   else if (st.screen === "camera") {
     const now = performance.now();
     if (now - lastTap.at < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 38 && $("flip").style.visibility !== "hidden") {
