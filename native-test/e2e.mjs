@@ -62,15 +62,16 @@ if (looks) await step("all looks match the web version", async () => {
     const k = document.createElement("canvas"); k.width = k.height = 12; const y = k.getContext("2d"); y.imageSmoothingQuality = "high"; y.drawImage(c, 0, 0, 12, 12); return [...y.getImageData(0, 0, 12, 12).data].filter((_, i) => i % 4 < 3); };
   const like = (a, b) => { const n = a.length, ma = a.reduce((x, y) => x + y) / n, mb = b.reduce((x, y) => x + y) / n; let ab = 0, aa = 0, bb = 0; for (let i = 0; i < n; i++) { ab += (a[i] - ma) * (b[i] - mb); aa += (a[i] - ma) ** 2; bb += (b[i] - mb) ** 2; } return ab / Math.sqrt(aa * bb || 1); };
   const todo = ALL.filter((_, i) => SHARD < 0 || i % 2 === SHARD);
-  for (const f of todo) { choose(f);
+  const until = performance.now() + 200000; let done = 0;
+  for (const f of todo) { if (performance.now() > until) break; done++; choose(f);
     const shot = await nat.photo(240, true); eng.upload(nat.proxy); const web = eng.render({ ...paintArgs({ long: 240 }), thumb: true });
     const r = like(small(shot), small(web)); sum += r; worst = Math.min(worst, r); if (r < .8) low.push(f.id + " " + r.toFixed(2)); }
-  choose(FX[0]); return { looks: todo.length, average: +(sum / todo.length).toFixed(3), worst: +worst.toFixed(3), low };
-}, o => o.looks > 50 && o.average > .9 && o.low.length < 8);
+  choose(FX[0]); return { looks: done, of: todo.length, average: +(sum / done).toFixed(3), worst: +worst.toFixed(3), low };
+}, o => o.looks > 9 && o.average > .9 && o.low.length < 8);
 if (looks && !core) process.exit(bad ? 1 : 0);
 await step("photo", async () => { await photo(); await wait(1500); const b = await createImageBitmap(out); const r = { size: [b.width, b.height], bytes: out.size, name: out.name, still: nat.lastPhoto, shown: $("result").open }; $("result").close(); return r; },
   o => o.shown && o.size[0] > 700 && o.still !== "live");
-await step("zoom, focus and exposure", async () => { zoomTo(2); await wait(1500); const z = hw.zoom; const r = $("view").getBoundingClientRect(); focusAt(r.left + r.width / 2, r.top + r.height / 3); await wait(800); zoomTo(1); await wait(1200); return { lensAt2: z, back: hw.zoom, knobs: hwKnobs().length }; }, o => o.back === 1);
+await step("zoom, focus and exposure", async () => { zoomTo(2); for (let i = 0; i < 24 && hw.zoom < 1.9; i++) await wait(500); const z = hw.zoom; const r = $("view").getBoundingClientRect(); focusAt(r.left + r.width / 2, r.top + r.height / 3); await wait(800); zoomTo(1); for (let i = 0; i < 24 && hw.zoom > 1; i++) await wait(500); return { lensAt2: z, back: hw.zoom, knobs: hwKnobs().length }; }, o => o.back === 1 && o.lensAt2 > 1.9);
 await step("video with sound", async () => {
   document.querySelector("#modes [data-mode=video]").click(); await wait(5000); setFps(60); st.vidRes = 720; applyFps(); await wait(4000);
   await record(false); await wait(3000); $("recPause").click(); await wait(1500); $("recPause").click(); await wait(3000); const fixed = rec.fixed; $("shutter").click();

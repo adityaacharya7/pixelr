@@ -7,7 +7,7 @@ const nat = (() => {
   const proxy = document.createElement("canvas"), pcx = proxy.getContext("2d");
   const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, maxFps: 60, cameras: 2, open: async () => null };
   if (!P) return N;
-  let listening = false, firstFrame = null, lastSpec = "", cfg = "", sentCtl = {}, facing = "user";
+  let listening = false, firstFrame = null, lastSpec = "", cfg = "", sentCtl = {}, facing = "user", thumbsAt = 0;
   const ids = new Map(), sent = new Set(), store = new Map();
 
   const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
@@ -54,7 +54,9 @@ const nat = (() => {
     try {
       if (newFrame) { newFrame = false; eng.upload(proxy); fed = []; if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) levels(); }
       else if (levFresh) { eng.upload(proxy); levels(); levFresh = false; }
-      if (!busy && (eng.hasPendingThumb() || queue.length)) thumbs();
+      // keep the filter thumbnails moving with the scene: the ones in view are redrawn, one at a time, while nothing else is going on
+      if (!busy && !rec && !queue.length && !eng.hasPendingThumb() && now - thumbsAt > 1500 && $("bar").offsetParent) { thumbsAt = now; thumbGen++; queueVisibleThumbs(); }
+      if (!busy && !rec && (eng.hasPendingThumb() || queue.length)) thumbs();
       N.push(); _dirty = false; frames++;
     } catch (e) { _dirty = false; console.error(e); }
     if (rec) recTick();
