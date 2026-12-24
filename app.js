@@ -4,11 +4,13 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, strength: 100, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, horizon: false, photoMax: 2400, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, strength: 100, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, horizon: false, photoMax: 2400, vidRes: 1080, fps: 60, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
 try {
   st.mirror = localStorage.mirror !== "0";
   st.horizon = localStorage.horizon === "1";
   const pm = +localStorage.photoMax; if ([1280, 1600, 2400].includes(pm)) st.photoMax = pm;
+  const vr = +localStorage.vidRes; if ([720, 1080].includes(vr)) st.vidRes = vr;
+  const fr = +localStorage.vidFps; if ([24, 60].includes(fr)) st.fps = fr;
   if (localStorage.defaultFacing === "environment") st.facing = "environment";
 } catch { }
 const TIMERS = [0, 3, 5, 10, 15, 30];
@@ -111,7 +113,8 @@ function tick(now) {
     if (rec) recTick();
     return;
   }
-  const minGap = busy ? 14 : (watch && newFrame ? (lowEnd ? 25 : 20) : 30);
+  const vidMode = (st.screen === "camera" && st.mode === "video") || (rec && !rec.file);
+  const minGap = busy ? 13 : vidMode ? (st.fps === 24 ? 38 : (watch && newFrame ? (lowEnd ? 16 : 13) : 15)) : (watch && newFrame ? (lowEnd ? 25 : 20) : 30);
   if (gap < minGap) return;
   const t0 = performance.now();
   last = now;
@@ -132,10 +135,11 @@ function tick(now) {
   if (moving && !rec && !busy) {
     const dt = performance.now() - t0;
     const cap = previewMax();
-    if ((gap > 44 && gap < 400) || dt > 22) {
+    const slowGap = (vidMode && st.fps === 24) ? 62 : 44;
+    if ((gap > slowGap && gap < 400) || dt > 22) {
       slow++; fast = 0;
       if (slow > 10 && st.long > 480) { st.long = Math.max(480, Math.round(st.long * .8)); slow = 0; }
-    } else if (gap <= 36 && dt < 12) {
+    } else if (gap <= (vidMode && st.fps === 24 ? 50 : 36) && dt < 12) {
       slow = Math.max(0, slow - .5); fast++;
       if (fast > 45 && st.long < cap) { st.long = Math.min(cap, Math.round(st.long * 1.12)); fast = 0; }
     }
@@ -337,12 +341,12 @@ function leave() { if (!rec) openCamera(); }
 $("back").onclick = leave;
 
 /* ---------- camera ---------- */
-let openingCam = false;
+let openingCam = false, camOp = 0, pickingFile = false, pickTimer = 0, loadingFile = false;
 async function openCamera(device) {
   if (rec) return;
-  clearSource(); const mine = token; openingCam = true; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
-  if (!navigator.mediaDevices?.getUserMedia) { openingCam = false; toast(""); return noCam("The camera only works on a secure (https) address."); }
-  const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
+  clearSource(); const mine = token, op = ++camOp; openingCam = true; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
+  if (!navigator.mediaDevices?.getUserMedia) { if (op === camOp) openingCam = false; toast(""); return noCam("The camera only works on a secure (https) address."); }
+  const size = st.mode === "video" ? { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: st.fps } } : { width: { ideal: 1920 }, height: { ideal: 1440 } };
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
     stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
@@ -359,7 +363,7 @@ async function openCamera(device) {
     if (st.mode === "video") startMic();
   } catch (e) { if (mine !== token) return; clearSource(); toast("");
     noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); }
-  finally { if (mine === token) openingCam = false; } }
+  finally { if (op === camOp) openingCam = false; } }
 // shown over the camera area when it can't start
 function noCam(m) { $("nocam").hidden = !m; $("nocamText").textContent = m; $("shutter").disabled = !!m; }
 $("openCam").onclick = () => openCamera();
@@ -388,16 +392,65 @@ async function startMic() {
   }
 }
 document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : "Take a pix"); showAdj(st.mode === "pro");
+  applyFps();
   if (st.mode !== "video") return stopMic(); startMic(); });
 
 /* ---------- open a file ---------- */
-$("openFile").onclick = $("pick").onclick = () => $("file").click();
-$("file").onchange = e => { load(e.target.files[0]); e.target.value = ""; };
-async function load(f) { if (!f || rec) return; clearSource(); const mine = token; noCam(""); url = URL.createObjectURL(f); toast("Opening…", 0);
-  const asImage = async () => { const im = new Image(); im.src = url; await im.decode(); const k = Math.min(1, 2560 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas"); c.width = Math.max(1, im.naturalWidth * k | 0); c.height = Math.max(1, im.naturalHeight * k | 0); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); return c; };
-  try { if (f.type.startsWith("image/") || (!f.type && /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name))) { const c = await asImage(); if (mine !== token) { freeCanvas(c); return; } picture = c; go("image"); view.style.visibility = ""; }
-    else { st.sound = false; sync(); vid.muted = !ac; await new Promise((ok, no) => { vid.onloadeddata = ok; vid.onerror = no; vid.loop = true; vid.src = url; vid.load(); }); if (mine !== token) return; if (!vid.videoWidth) throw 0; go("video"); view.style.visibility = ""; await vid.play().catch(() => { }); playIcon(); }
-    toast(""); } catch { if (mine !== token) return; openCamera().then(() => toast("This file can't be opened here. Try a JPG or PNG pix, or an MP4 (H.264) video.", 8000)); } }
+$("openFile").onclick = $("pick").onclick = () => { pickingFile = true; clearTimeout(pickTimer); $("file").click(); };
+$("file").addEventListener("cancel", () => { pickingFile = false; clearTimeout(pickTimer); if (!document.hidden) resumeApp(); });
+$("file").onchange = e => { pickingFile = false; clearTimeout(pickTimer); const f = e.target.files[0]; e.target.value = ""; if (f) load(f); else if (!document.hidden) resumeApp(); };
+async function load(f) {
+  if (!f || rec) return;
+  pickingFile = false; clearTimeout(pickTimer); loadingFile = true; camSuspended = false;
+  clearSource(); const mine = token; noCam(""); url = URL.createObjectURL(f); toast("Opening…", 0);
+  const asImage = async () => {
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+      c.width = Math.max(1, bmp.width * k | 0); c.height = Math.max(1, bmp.height * k | 0);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+      return c;
+    } catch {
+      const im = new Image(); im.src = url; await im.decode();
+      const k = Math.min(1, 2560 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.max(1, im.naturalWidth * k | 0); c.height = Math.max(1, im.naturalHeight * k | 0);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      return c;
+    }
+  };
+  const asVideo = async () => {
+    st.sound = false; sync(); vid.muted = !ac;
+    await new Promise((ok, no) => { vid.onloadeddata = ok; vid.onerror = no; vid.loop = true; vid.src = url; vid.load(); });
+    if (mine !== token) return false;
+    if (!vid.videoWidth) throw 0;
+    go("video"); view.style.visibility = "";
+    await vid.play().catch(() => { }); playIcon();
+    return true;
+  };
+  try {
+    const isVid = f.type.startsWith("video/") || (!f.type && /\.(mp4|mov|webm|m4v|3gp|mkv)$/i.test(f.name));
+    if (isVid) {
+      if (!await asVideo()) return;
+    } else {
+      try {
+        const c = await asImage();
+        if (mine !== token) { freeCanvas(c); return; }
+        picture = c; go("image"); view.style.visibility = "";
+      } catch (imgErr) {
+        if (f.type.startsWith("image/")) throw imgErr;
+        if (!await asVideo()) return;
+      }
+    }
+    toast("");
+  } catch {
+    if (mine !== token) return;
+    loadingFile = false;
+    openCamera().then(() => toast("This file can't be opened here. Try a JPG or PNG pix, or an MP4 (H.264) video.", 8000));
+    return;
+  } finally {
+    if (mine === token) loadingFile = false;
+  }
+}
 addEventListener("dragover", e => e.preventDefault()); addEventListener("drop", e => { e.preventDefault(); load(e.dataTransfer.files[0]); });
 const playIcon = () => { icon($("play"), vid.paused ? "play" : "pause"); $("play").setAttribute("aria-label", vid.paused ? "Play" : "Pause"); };
 $("play").onclick = () => { vid.paused ? vid.play() : vid.pause(); playIcon(); };
@@ -485,11 +538,14 @@ async function record(file) {
   if (!type || !view.captureStream) return toast("This browser can't record video. Update it, or try Chrome or Safari.");
   starting = true; const mine = token; let r;
   try { if (file) { await wire(); vid.pause(); vid.loop = false; if (vid.currentTime > 0) { const p = new Promise(k => vid.addEventListener("seeked", k, { once: true })); vid.currentTime = 0; await Promise.race([p, wait(3000)]); } if (mine !== token) return; }
-    eng.upload(src()); paint(); const s = view.captureStream(30); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
-    const bps = Math.round(Math.min(10e6, Math.max(3.5e6, view.width * view.height * 6.5)));
+    const recAspect = framing().aspect;
+    const recFps = file ? 30 : st.fps;
+    const recLong = file ? st.long : Math.min(st.vidRes === 720 ? 1280 : 1920, Math.round(st.vidRes * Math.max(recAspect, 1 / recAspect)));
+    eng.upload(src()); paint({ long: recLong }); const s = view.captureStream(recFps); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
+    const bps = Math.round(Math.min(14e6, Math.max(3.5e6, view.width * view.height * (recFps >= 60 ? 7.5 : 4.5))));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
+    r.onstop = () => { rec = null; dirty = true; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
@@ -534,6 +590,15 @@ function suspendApp() {
 function resumeApp() {
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play().catch(() => { }); }
   if (typeof syncHorizon === "function") syncHorizon();
+  if (loadingFile) return;
+  if (pickingFile) {
+    // Returning from OS file picker: wait briefly for file.onchange before assuming cancel
+    clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => {
+      if (pickingFile) { pickingFile = false; if (!loadingFile && !document.hidden) resumeApp(); }
+    }, 650);
+    return;
+  }
   if (st.screen === "camera" && !rec && !openingCam) {
     const t = stream?.getVideoTracks?.()[0];
     if (camSuspended || !stream || !t || t.readyState !== "live" || t.muted) {
@@ -810,9 +875,10 @@ function syncTex() { $("tex").hidden = st.fx.snap !== "block"; }
 function texNow(m) { $("texNow").textContent = m || (packName ? `Using ${packName}` : "Using the built-in blocks."); $("texReset").hidden = !packName; }
 function applyPack(tiles, name) { eng.useTiles(tiles); packName = name; dirty = true; refreshThumbs(); }
 $("tex").onclick = () => { texNow(); $("texbox").showModal(); syncVolumeShutter(); };
-$("texClose").onclick = () => $("texbox").close(); $("texbox").onclose = () => { syncVolumeShutter(); dirty = true; }; $("texPick").onclick = () => $("packFile").click();
+$("texClose").onclick = () => $("texbox").close(); $("texbox").onclose = () => { syncVolumeShutter(); dirty = true; }; $("texPick").onclick = () => { pickingFile = true; clearTimeout(pickTimer); $("packFile").click(); };
 $("texReset").onclick = async () => { applyPack(null, ""); texNow(); try { await dropPack(); } catch { } };
-$("packFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) usePack(f); };
+$("packFile").addEventListener("cancel", () => { pickingFile = false; clearTimeout(pickTimer); if (!document.hidden) resumeApp(); });
+$("packFile").onchange = e => { pickingFile = false; clearTimeout(pickTimer); const f = e.target.files[0]; e.target.value = ""; if (f) usePack(f); else if (!document.hidden) resumeApp(); };
 async function usePack(f) { $("texPick").disabled = true; texNow("Reading blocks…");
   try { const tiles = await readPack(f); applyPack(tiles, f.name); $("texbox").close(); toast(`${tiles.length} blocks loaded from ${f.name}.`); try { await savePack({ name: f.name, tiles }); } catch { toast("Blocks loaded, but this browser won't remember them next time."); } }
   catch (e) { console.warn(e); texNow(e.say || "That file couldn't be read. Try another texture pack."); } finally { $("texPick").disabled = false; } }
@@ -846,6 +912,31 @@ function openExternal(u) {
     window.open(u, "_blank", "noopener");
   }
 }
+function syncVidSpecUI() {
+  $("qPill").textContent = st.vidRes + "P";
+  $("qPill").setAttribute("aria-label", `Video quality: ${st.vidRes}p`);
+  $("fpsPill").textContent = st.fps + "FPS";
+  $("fpsPill").setAttribute("aria-label", `Framerate: ${st.fps} fps`);
+  document.querySelectorAll("#setVidRes button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.vres === st.vidRes));
+  document.querySelectorAll("#setFps button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.fps === st.fps));
+}
+function applyFps() {
+  const t = stream?.getVideoTracks?.()[0];
+  if (t?.applyConstraints) t.applyConstraints({ frameRate: { ideal: st.mode === "video" ? st.fps : 30 } }).catch(() => { });
+}
+function setVidRes(v) {
+  if (![720, 1080].includes(v)) return;
+  st.vidRes = v; try { localStorage.vidRes = v; } catch { }
+  syncVidSpecUI();
+}
+function setFps(v) {
+  if (![24, 60].includes(v)) return;
+  st.fps = v; slow = fast = 0; try { localStorage.vidFps = v; } catch { }
+  applyFps(); syncVidSpecUI(); dirty = true;
+}
+syncVidSpecUI();
+$("qPill").onclick = () => { if (rec) return; sfx.click(); setVidRes(st.vidRes === 1080 ? 720 : 1080); toast(`Video quality: ${st.vidRes}p`, 1400); };
+$("fpsPill").onclick = () => { if (rec) return; sfx.click(); setFps(st.fps === 60 ? 24 : 60); toast(`Framerate: ${st.fps} fps`, 1400); };
 function syncSettingsUI() {
   $("setSfx").checked = sfx.on;
   $("setHaptics").checked = sfx.haptics;
@@ -857,6 +948,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setQuality button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.q === st.photoMax));
   document.querySelectorAll("#setFacing button").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === defF));
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
+  syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
   $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}`;
   $("setReset").textContent = "Reset all settings";
@@ -887,6 +979,8 @@ document.querySelectorAll("#setQuality button").forEach(b => b.onclick = () => {
   try { localStorage.photoMax = st.photoMax; } catch { }
   syncSettingsUI();
 });
+document.querySelectorAll("#setVidRes button").forEach(b => b.onclick = () => { sfx.click(); setVidRes(+b.dataset.vres); });
+document.querySelectorAll("#setFps button").forEach(b => b.onclick = () => { sfx.click(); setFps(+b.dataset.fps); });
 document.querySelectorAll("#setFacing button").forEach(b => b.onclick = () => {
   sfx.click(); const f = b.dataset.f;
   try { localStorage.defaultFacing = f; } catch { }
@@ -943,9 +1037,9 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "photoMax", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
-  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
+  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
@@ -975,6 +1069,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 15,
+    label: "v1.0.15",
+    items: [
+      ["Video quality & framerate:", "Choose 720p or 1080p and 24 or 60 fps for videos via the new Video-mode HUD pills or MENU → Settings → Video."],
+      ["Fixed external photo upload:", "Prevented Android camera resume from interrupting photo/video picker imports and added full support for extensionless Android Photo Picker files."]
+    ]
+  },
   {
     build: 14,
     label: "v1.0.14",

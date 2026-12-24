@@ -525,6 +525,43 @@ body.recording :is(#favBtn, #rndBtn) {
   animation: popIn 180ms var(--ease);
 }
 
+#vidSpec {
+  position: absolute;
+  left: 12px;
+  top: calc(max(10px, env(safe-area-inset-top)) + 52px);
+  display: none;
+  gap: 4px;
+  z-index: 2;
+}
+[data-screen="camera"][data-mode="video"] #vidSpec {
+  display: inline-flex;
+  animation: popIn 160ms var(--ease);
+}
+body.recording #vidSpec {
+  visibility: hidden;
+}
+#vidSpec button {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 2px;
+  background: rgba(18, 22, 28, 0.92);
+  color: var(--amber);
+  font-family: var(--font-px);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    inset 1px 1px var(--chassis-lit),
+    inset -1px -1px var(--chassis-shade),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+}
+#vidSpec button:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 1px 1px var(--chassis-shade),
+    inset -1px -1px var(--chassis-lit);
+}
+
 #focus {
   position: absolute;
   width: 72px;
