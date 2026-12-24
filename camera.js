@@ -6,10 +6,14 @@ const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1
 async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again = true; return true; } hw.busy = true; let ok = true;
   do { hw.again = false; const t = hw.track, want = { ...hw.cons };
     const cons = { ...baseConstraints(), ...(Object.keys(want).length ? { advanced: [want] } : {}) };
-    try { await t.applyConstraints(cons);
-      if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = Math.max(hw.zMin, Math.min(hw.zMax, (got ?? want.zoom) / hw.unit)); }
-    } catch (e) { console.warn(e); ok = false; if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = got ? got / hw.unit : 1; } } } while (hw.again);
+    try { await t.applyConstraints(cons); } catch (e) { console.warn(e); ok = false; }
+    if (t === hw.track && want.zoom !== undefined) await lensAt(t, t.getSettings?.().zoom ?? (ok ? want.zoom : hw.unit)); } while (hw.again);
   hw.busy = false; dirty = true; return ok; }
+// hw.zoom is where the lens really is, never where we asked it to go: digital() makes up the rest, so the picture follows
+// the fingers however slow the lens is. Frames already on their way still show the old lens, so let two go by first.
+async function lensAt(t, raw) { const z = Math.max(hw.zMin, Math.min(hw.zMax, raw / hw.unit)); if (Math.abs(z - hw.zoom) < .005) return;
+  const from = seen, until = performance.now() + 150; while (seen < from + 2 && performance.now() < until) await new Promise(r => setTimeout(r, 8));
+  if (t === hw.track) { hw.zoom = z; dirty = true; } }
 function camSet(o) { for (const k in o) o[k] === undefined ? delete hw.cons[k] : hw.cons[k] = o[k]; return camPush(); }
 const has = (k, v) => Array.isArray(hw.caps[k]) && hw.caps[k].includes(v);
 const range = k => { const c = hw.caps[k]; return c && typeof c === "object" && c.max > c.min ? c : null; };
@@ -32,7 +36,15 @@ const hasHwZoom = () => st.screen === "camera" && !!range("zoom") && hw.zMax > h
 const wide = () => st.screen === "camera" && hw.zMin < .95 ? hw.zMin : 0;
 const zMin = () => wide() || 1, zMax = () => st.screen === "camera" ? Math.max(10, Math.min(20, Math.round(hw.zMax))) : 10;
 const digital = () => Math.max(1, st.zoom / (st.screen === "camera" ? hw.zoom : 1));
-let zoomRun = 0, lastHwZoomSent = 0;
+let zoomRun = 0, lastHwZoomSent = 0, lensT = 0, lensSentAt = 0;
+// zooming in is shown digitally at once and the lens follows when the fingers settle; zooming out past the lens needs the lens now
+function moveLens(raw) {
+  clearTimeout(lensT);
+  if (Math.abs(raw - lastHwZoomSent) < Math.max(range("zoom").step || .01, .02)) return;
+  const send = () => { lensSentAt = performance.now(); lastHwZoomSent = raw; if (pro.zoom !== undefined) pro.zoom = raw; camSet({ zoom: raw }); };
+  const wait = raw / hw.unit < hw.zoom - .005 ? 120 - (performance.now() - lensSentAt) : 140;
+  if (wait <= 0) send(); else lensT = setTimeout(send, wait);
+}
 function setZoom(v, fromPro = false) {
   st.zoom = Math.min(zMax(), Math.max(zMin(), v));
   if (st.zoom <= 1) st.pan = [0, 0];
@@ -42,13 +54,7 @@ function setZoom(v, fromPro = false) {
     let raw = wantLens * hw.unit;
     if (z.step > 0) raw = z.min + Math.round((raw - z.min) / z.step) * z.step;
     raw = +Math.min(z.max, Math.max(z.min, raw)).toFixed(4);
-    // Match hw.zoom immediately so digital() stays 1x inside optical range (zero double-zoom jump)
-    hw.zoom = raw / hw.unit;
-    if (!fromPro && Math.abs(raw - lastHwZoomSent) >= Math.max(z.step || 0.01, 0.02)) {
-      lastHwZoomSent = raw;
-      if (pro.zoom !== undefined) pro.zoom = raw;
-      camSet({ zoom: raw });
-    }
+    if (fromPro) clearTimeout(lensT); else moveLens(raw);
   } else {
     hw.zoom = 1;
   }
@@ -80,7 +86,10 @@ function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); i
 const fingers = new Map(); let g = null, lastTap = { at: 0, x: 0, y: 0 }, focusLiveUntil = 0; const stageEl = $("stage");
 const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
 function syncExpFill() { const pct = Math.max(0, Math.min(100, ((st.meter - 0.45) / (1.85 - 0.45)) * 100)); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
-stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false);
+  // a first finger means none were down: forget any touch the phone never told us had ended
+  if (e.isPrimary && fingers.size) { fingers.clear(); clearTimeout(g?.hold); g = null; st.peek = false; $("peekBadge").hidden = true; }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], meter0: st.meter, hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; $("peekBadge").hidden = false; sfx.vibe("tick"); dirty = true; } }, 420) };
   else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; $("peekBadge").hidden = true; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
 addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -115,6 +124,8 @@ function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) retur
     focusAt(e.clientX, e.clientY);
   } }
 addEventListener("pointerup", lift); addEventListener("pointercancel", lift); stageEl.addEventListener("contextmenu", e => e.preventDefault());
+// iPhone: a pinch that starts on the buttons would zoom the whole app page; only a finished photo may be pinched that way
+for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, e => { if (!e.target.closest?.("#shot")) e.preventDefault(); }, { passive: false });
 stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready()) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
 
 let focusT, meterT;

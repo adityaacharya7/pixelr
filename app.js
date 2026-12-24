@@ -102,14 +102,49 @@ function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = 
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
   return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
-let last = 0, lastDraw = 0, slow = 0, fast = 0, camFps = 30, camSuspended = false;
+let last = 0, camFps = 30, camSuspended = false;
+/* Preview size governor. Shrinks the preview only when this phone can't draw as fast as its camera really delivers.
+   The browser reports the frame rate that was asked for, not the one the camera gives (which drops in dim light), so both sides are measured. */
+const gov = { at: 0, ticks: 0, draws: 0, seen0: 0, bad: 0, good: 0, ceil: 1e9, from: 0, fromRate: 0, stuck: false, lastTick: 0 };
+let seen = 0; const fxLong = new Map(); // seen: camera frames shown so far; fxLong: preview size each look settled on
+function govWindow(now) { gov.at = now; gov.ticks = gov.draws = 0; gov.seen0 = seen; }
+function resetFeed() { st.long = Math.min(fxLong.get(st.fx.id) || 1e9, previewMax()); gov.at = gov.bad = gov.good = gov.from = 0; gov.ceil = 1e9; gov.stuck = false; }
+function setLong(v) { st.long = v; fxLong.set(st.fx.id, v); gov.bad = gov.good = 0; dirty = true; }
+function govern(now) {
+  const gap = now - gov.lastTick; gov.lastTick = now;
+  // hands off while recording, zooming, compiling thumbnails or after a pause: those hitches say nothing about size
+  if (st.screen === "image" || vid.paused || rec || rawCamOn || snapping || queue.length || eng.hasPendingThumb() || now - touched < 300 || gap > 400) { gov.at = 0; return; }
+  if (!gov.at) return govWindow(now);
+  gov.ticks++;
+  const ms = now - gov.at; if (ms < 700) return;
+  const per = n => n * 1000 / ms, ticks = per(gov.ticks), draws = per(gov.draws), cam = watch ? per(seen - gov.seen0) : camFps;
+  govWindow(now);
+  const rate = Math.min(ticks, 60), ok = ticks >= 48 && draws >= Math.min(cam, isExplicit24() ? 24 : 60) * .85, floor = lowEnd ? 480 : 600;
+  if (ok) {
+    gov.bad = 0; gov.from = 0;
+    const next = Math.min(previewMax(), Math.round(st.long * 1.15));
+    if (++gov.good >= 8 && next > st.long && next < gov.ceil) setLong(next);
+    return;
+  }
+  gov.good = 0;
+  if (++gov.bad < 2 || gov.stuck) return;
+  if (!gov.from) { gov.from = st.long; gov.fromRate = rate; }
+  // two sizes down and no faster: size isn't what's slow (for example a power saver holding the screen at 30), so stay sharp
+  else if (st.long <= gov.from * .7 && rate < gov.fromRate * 1.12) { gov.stuck = true; return setLong(gov.from); }
+  if (st.long > floor) { gov.ceil = st.long; setLong(Math.max(floor, Math.round(st.long * .82))); }
+}
 // send a frame to the graphics chip only when there is a new one
 let newFrame = true, fed = [], touched = 0, watchGen = 0; const watch = "requestVideoFrameCallback" in vid;
+// Chrome's frame callback often arrives a screen refresh late and skips a frame (about 1 in 6 at 60fps), so for the
+// live camera read the video's own frame counter on every refresh instead. iOS keeps the callback.
+let counted = -1; const byCount = () => !iOS && !!stream && st.screen === "camera" && !!vid.getVideoPlaybackQuality;
+function checkCount() { if (!byCount()) return; const n = vid.getVideoPlaybackQuality().totalVideoFrames; if (n !== counted) { counted = n; newFrame = true; } }
 function armVideoWatch() {
-  newFrame = true;
+  newFrame = true; counted = -1;
   if (!watch) return;
   const gen = ++watchGen;
-  const f = () => { if (gen !== watchGen) return; newFrame = true; wakeTick(); vid.requestVideoFrameCallback(f); };
+  let shown = 0;
+  const f = (_, m) => { if (gen !== watchGen) return; const n = m?.presentedFrames || 0; seen += shown && n > shown ? n - shown : 1; shown = n; if (!byCount() || counted <= 0) newFrame = true; wakeTick(); vid.requestVideoFrameCallback(f); };
   vid.requestVideoFrameCallback(f);
 }
 armVideoWatch();
@@ -123,9 +158,11 @@ function tick(now) {
   if (!moving && !_dirty && !animated && !queue.length && !pendingThumb) return;
   rafId = requestAnimationFrame(tick);
   if (!ready()) return;
-  const gap = now - lastDraw, busy = now - touched < 300;
-  // On 60/90/120Hz phones with a 30fps camera, don't re-shade a duplicate video frame
-  const needDraw = _dirty || animated || (moving && (!watch || newFrame));
+  govern(now); checkCount();
+  const busy = now - touched < 300;
+  // On 60/90/120Hz phones with a 30fps camera, don't re-shade a duplicate video frame. Moving grain and
+  // scanlines step along with the camera too: redrawing them in between only takes time from the next real frame
+  const needDraw = _dirty || (moving && (!watch || newFrame)) || (animated && (!moving || vid.paused));
   if (!needDraw) {
     if (!busy && (pendingThumb || queue.length)) thumbs();
     if (rec) recTick();
@@ -141,8 +178,7 @@ function tick(now) {
     if (now - last < minGap) return;
     last = now;
   }
-  const t0 = performance.now();
-  lastDraw = now;
+  gov.draws++;
   try {
     const isRaw = syncRawCam();
     if (isRaw) {
@@ -170,24 +206,6 @@ function tick(now) {
       if (rec) recTick();
     }
   } catch (e) { console.error(e); }
-  // Sensor-aware adaptive preview scaling: targets 60fps on 60fps cameras without falsely downscaling 30fps cameras
-  if (moving && !rec && !busy && !rawCamOn) {
-    const dt = performance.now() - t0;
-    const cap = previewMax();
-    const targetFps = explicit24 ? 24 : Math.max(24, Math.min(60, camFps || 30));
-    const targetMs = 1000 / targetFps;
-    const slowGap = targetMs * 1.45;
-    const slowDt = targetFps >= 48 ? 11 : 20;
-    const fastGap = targetMs * 1.15;
-    const fastDt = targetFps >= 48 ? 7 : 12;
-    if ((gap > slowGap && gap < 400) || dt > slowDt) {
-      slow++; fast = 0;
-      if (slow > 8 && st.long > 420) { st.long = Math.max(420, Math.round(st.long * .82)); slow = 0; }
-    } else if (gap <= fastGap && dt < fastDt) {
-      slow = Math.max(0, slow - .5); fast++;
-      if (fast > 60 && st.long < cap) { st.long = Math.min(cap, Math.round(st.long * 1.1)); fast = 0; }
-    }
-  }
 }
 function measureStage() {
   const r = $("stage").getBoundingClientRect();
@@ -212,7 +230,7 @@ function fit() {
     const vw = $("vidWrap");
     if (vw.style.width !== W || vw.style.height !== H) { vw.style.width = W; vw.style.height = H; }
   }
-  drawGrid();
+  if (typeof drawGrid === "function") drawGrid();
 }
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(measureStage).observe($("stage"));
 addEventListener("resize", () => { measureStage(); dirty = true; centerActiveInBar(false); });
@@ -257,6 +275,7 @@ function thumbs() {
     const b = queue.shift();
     if (!b || !b.isConnected || !b.dataset?.fx || b.dataset.td === String(thumbGen)) continue;
     const fx = FX_MAP.get(b.dataset.fx); if (!fx) continue;
+    if (!eng.warm(fx)) { queue.push(b); return; }
     const f = framing(), [w, h] = dims(src()), a = w / h;
     const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0;
     const cols = fx.snap === "block" ? 12 : fx.snap === "text" ? 16 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .28)) : 100;
@@ -353,9 +372,9 @@ function buildBar() {
   centerActiveInBar(false); syncFavBtn(); if (list.length) queueVisibleThumbs();
 }
 ["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = 100; if (!rec) { st.long = previewMax(); slow = fast = 0; } } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
+let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = 100; if (!rec) resetFeed(); } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
-  if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; st.long = previewMax(); slow = fast = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
+  if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
   else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect, false); }
   else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect, false); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); }
@@ -382,7 +401,7 @@ function syncVolumeShutter() {
     ms.setVolumeShutter({ enabled }).catch(() => { });
   }
 }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") { st.long = previewMax(); slow = fast = 0; } levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") st.long = previewMax(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
   syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
@@ -406,7 +425,7 @@ async function openCamera(device) {
   const size = baseConstraints();
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); camFps = set.frameRate || 30; st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
+    stream = s; camSuspended = false; resetFeed(); const t = s.getVideoTracks()[0], set = t.getSettings(); camFps = set.frameRate || 30; st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
     t.onended = () => { if (mine === token && st.screen === "camera" && !document.hidden && !rec) openCamera(); };
     vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
     armVideoWatch(); fed = [];
@@ -442,7 +461,7 @@ async function startMic() {
   if (st.mode !== "video" || st.screen !== "camera" || mic) return;
   try {
     const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
-    if (st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop());
+    if (mic || st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop());
     mic = m;
   } catch {
     toast("Microphone is off, so videos will have no sound.");
@@ -611,7 +630,8 @@ async function record(file) {
     const recAspect = framing().aspect;
     const recFps = file ? 30 : st.fps;
     const recLong = file ? st.long : Math.min(st.vidRes === 720 ? 1280 : 1920, Math.round(st.vidRes * Math.max(recAspect, 1 / recAspect)));
-    eng.upload(src()); paint({ long: recLong }); s = view.captureStream(recFps); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
+    // no rate for the camera: the picture is already paced, and a second timer beating against it would drop frames
+    eng.upload(src()); paint({ long: recLong }); s = file || iOS ? view.captureStream(recFps) : view.captureStream(); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
     const bps = Math.round(Math.min(14e6, Math.max(3.5e6, view.width * view.height * (recFps >= 60 ? 7.5 : 4.5))));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
@@ -1016,7 +1036,7 @@ function setVidRes(v) {
 }
 function setFps(v) {
   if (![24, 60].includes(v)) return;
-  st.fps = v; slow = fast = 0; try { localStorage.vidFps = v; } catch { }
+  st.fps = v; resetFeed(); try { localStorage.vidFps = v; } catch { }
   applyFps(); syncVidSpecUI(); syncRawCam(); dirty = true;
 }
 syncVidSpecUI();
@@ -1154,6 +1174,16 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 20,
+    label: "v1.0.20",
+    items: [
+      ["Smoother, sharper live preview:", "Camera frames now take the fast path through the graphics chip, and the preview stays sharp when your camera slows down in dim light."],
+      ["Fewer hitches:", "Looks you scroll to are prepared in the background instead of freezing the camera."],
+      ["Steadier recording:", "Fewer dropped frames in Android recordings, with even 24 fps pacing."],
+      ["Smoother pinch zoom on iPhone:", "The picture now follows your fingers while the lens catches up, and pinching near the buttons no longer zooms the whole app."]
+    ]
+  },
   {
     build: 19,
     label: "v1.0.19",

@@ -217,7 +217,7 @@ class Engine {
   init() {
     const gl = this.gl; this.progs = {}; this.pr = null; this.bufs = {}; this.atlases = new Map();
     this.blocks = this.blockLut = this.emoji = this.emojiLut = null;
-    this.srcW = this.srcH = 0;
+    this.pend = {}; this.par = gl.getExtension("KHR_parallel_shader_compile");
     this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
     this.tb = null; this.tbArr = null;
     this._dateAt = -1e9; this._day = 1; this._mon = 1; this._yr = 26;
@@ -251,11 +251,20 @@ o=vec4(clamp(c,0.,1.),1);}`);
   ensureEmoji() { if (!this.emoji) this.packEmoji(); }
   shader(type, s) { const gl = this.gl, o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(o)); return o; }
-  link(fs) { const gl = this.gl, p = gl.createProgram(), sh = this.shader(gl.FRAGMENT_SHADER, fs); gl.attachShader(p, this.vs); gl.attachShader(p, sh); gl.linkProgram(p); gl.deleteShader(sh);
+  // starts a compile without waiting for it; link() waits and collects the result
+  begin(fs) { const gl = this.gl, p = gl.createProgram(), sh = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(sh, fs); gl.compileShader(sh); gl.attachShader(p, this.vs); gl.attachShader(p, sh); gl.linkProgram(p); return { p, sh }; }
+  link(fs, job = this.begin(fs)) { const gl = this.gl, { p, sh } = job;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(sh) || gl.getProgramInfoLog(p));
+    gl.deleteShader(sh);
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
     gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i));
     return { p, u, hasBlocks: !!(u.blocks || u.blockLut), hasEmoji: !!(u.emoji || u.emojiLut), hasChars: !!u.chars }; }
-  prog(fx) { return this.progs[fx.code] ??= this.link(GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);if(M<.999)c=mix(S(p,1.),c,M);outc=vec4(c,1);}"); }
+  fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);if(M<.999)c=mix(S(p,1.),c,M);outc=vec4(c,1);}"; }
+  prog(fx) { const hit = this.progs[fx.code]; if (hit) return hit; const job = this.pend[fx.code]; delete this.pend[fx.code]; return this.progs[fx.code] = this.link(job ? "" : this.fxSource(fx), job); }
+  /* true once a look can be drawn without freezing the live picture; otherwise compiles it in the background */
+  warm(fx) { const gl = this.gl; if (!this.par) return true; let ok = true;
+    for (const f of [fx, fx.look]) if (f && !this.progs[f.code]) { const job = this.pend[f.code] ??= this.begin(this.fxSource(f)); if (!gl.getProgramParameter(job.p, this.par.COMPLETION_STATUS_KHR)) ok = false; }
+    return ok; }
   tex(t, min, mag) { const gl = this.gl, x = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(t, x);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mag);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (t !== gl.TEXTURE_2D || w !== gl.TEXTURE_WRAP_R) gl.texParameteri(t, w, gl.CLAMP_TO_EDGE); return x; }
@@ -317,10 +326,9 @@ o=vec4(clamp(c,0.,1.),1);}`);
   upload(source) { const gl = this.gl, sw = source.videoWidth || source.width || 0, sh = source.videoHeight || source.height || 0;
     if (!sw || !sh) return;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
-    // iOS WebKit has color/stale-frame quirks with texSubImage2D on HTMLVideoElement; always use texImage2D there
-    const useSub = sw > 0 && sw === this.srcW && sh === this.srcH && !(typeof iOS !== "undefined" && iOS && source instanceof HTMLVideoElement);
-    if (useSub) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); this.srcW = sw; this.srcH = sh; } }
+    // Always texImage2D: Chrome only copies video straight across the GPU for texImage2D (texSubImage2D takes a slower
+    // path through an extra image), and iOS WebKit has colour/stale-frame quirks with texSubImage2D on video
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); }
   buffer(name, W, H, mip) { const gl = this.gl; let b = this.bufs[name]; if (b && b.W === W && b.H === H) return b;
     if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); }
     const t = this.tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, gl.RGBA8, W, H);
