@@ -9,6 +9,12 @@ import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private volatile boolean volumeShutterEnabled = true;
+
+    public void setVolumeShutterEnabled(boolean enabled) {
+        this.volumeShutterEnabled = enabled;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaSaverPlugin.class);
@@ -40,7 +46,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        if (volumeShutterEnabled && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 if (bridge != null && bridge.getWebView() != null) {
                     bridge.getWebView().evaluateJavascript(

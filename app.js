@@ -78,6 +78,8 @@ function refreshThumbs() { queue = [...$("bar").children].filter(b => b.dataset?
 let favs = [];
 try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
 try {
+  const savedAsp = +localStorage.lastAspect;
+  if (savedAsp >= 0 && savedAsp < SHAPES.length) st.aspect = savedAsp;
   const savedFx = localStorage.lastFx && ALL.find(f => f.id === localStorage.lastFx);
   if (savedFx) {
     st.fx = savedFx;
@@ -85,8 +87,6 @@ try {
   }
   if (localStorage.lastCat && (localStorage.lastCat === "Favs" || CATS.includes(localStorage.lastCat))) st.cat = localStorage.lastCat;
   else if (savedFx && savedFx !== FX[0]) st.cat = savedFx.cat;
-  const savedAsp = +localStorage.lastAspect;
-  if (savedAsp >= 0 && savedAsp < SHAPES.length) st.aspect = savedAsp;
 } catch { }
 function syncFavBtn() {
   const on = favs.includes(st.fx.id);
@@ -141,8 +141,15 @@ $("sfxBtn").onclick = () => { sfx.on = !sfx.on; syncSfx(); };
 
 /* ---------- screens ---------- */
 let toastT; function toast(m, ms = 5000) { $("toast").textContent = m; clearTimeout(toastT); if (m && ms) toastT = setTimeout(() => $("toast").textContent = "", ms); }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; levFresh = dirty = true; st.peek = false; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
-  syncTex();
+function syncVolumeShutter() {
+  const ms = window.Capacitor?.Plugins?.MediaSaver;
+  if (nativeApp && ms?.setVolumeShutter) {
+    const enabled = st.screen === "camera" && !document.querySelector("dialog[open]");
+    ms.setVolumeShutter({ enabled }).catch(() => { });
+  }
+}
+function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); levFresh = dirty = true; st.peek = false; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+  syncTex(); syncVolumeShutter();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
@@ -172,7 +179,7 @@ async function openCamera(device) {
 // shown over the camera area when it can't start
 function noCam(m) { $("nocam").hidden = !m; $("nocamText").textContent = m; $("shutter").disabled = !!m; }
 $("openCam").onclick = () => openCamera();
-$("flip").onclick = async () => { sfx.click(); const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
+$("flip").onclick = async () => { if (rec) return; sfx.click(); const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"), i = cams.findIndex(c => c.deviceId === st.device); openCamera(cams[(i + 1) % cams.length]?.deviceId); };
 $("torch").onclick = async () => {
   if (!hasHwTorch) {
@@ -210,7 +217,7 @@ $("sound").onclick = async () => { st.sound = !st.sound; await wire(); };
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `pixelr-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 async function snapCanvas(longSize) {
   const s = src();
-  const flashOn = st.screen === "camera" && st.screenFlash && !hasHwTorch;
+  const flashOn = st.screen === "camera" && st.facing === "user" && st.screenFlash && !hasHwTorch;
   if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); }
   sfx.shutter();
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
@@ -445,20 +452,21 @@ function queueReframe(blob, mine, name) {
 }
 async function renderOut() {
   if (!origBlob) return;
-  const seq = ++wmSeq, video = origBlob.type.startsWith("video"), useWm = !video && wmFrame !== "none";
+  const seq = ++wmSeq, expectedBlob = origBlob, expectedName = origName, expectedTime = origTime;
+  const video = expectedBlob.type.startsWith("video"), useWm = !video && wmFrame !== "none";
   if (!video && !origBmp && useWm) {
-    const bmp = await createImageBitmap(origBlob).catch(() => null);
-    if (seq !== wmSeq || !origBlob) { bmp?.close(); return; }
+    const bmp = await createImageBitmap(expectedBlob).catch(() => null);
+    if (seq !== wmSeq || origBlob !== expectedBlob) { bmp?.close(); return; }
     origBmp = bmp;
   }
-  const activeBlob = useWm ? await stampWatermark(origBlob, origTime, wmFrame) : origBlob;
-  if (seq !== wmSeq || !origBlob) return;
+  const activeBlob = useWm ? await stampWatermark(expectedBlob, expectedTime, wmFrame) : expectedBlob;
+  if (seq !== wmSeq || origBlob !== expectedBlob) return;
   if (outUrl) URL.revokeObjectURL(outUrl);
-  out = new File([activeBlob], origName, { type: activeBlob.type });
+  out = new File([activeBlob], expectedName, { type: activeBlob.type });
   outUrl = URL.createObjectURL(activeBlob);
   const img = $("shot").querySelector("img");
   if (img) img.src = outUrl;
-  if (!video) queueReframe(activeBlob, out, origName);
+  if (!video) queueReframe(activeBlob, out, expectedName);
 }
 function saveWmPrefs() {
   try {
@@ -494,21 +502,35 @@ $("wmPin").onclick = () => {
   }, { timeout: 8000, maximumAge: 300000 });
 };
 const nativeApp = !!window.Capacitor?.isNativePlatform?.();
-async function fileToBase64(file) {
+async function blobToBase64(blob) {
   return new Promise((ok, no) => {
     const r = new FileReader();
     r.onload = () => ok(String(r.result).split(",")[1] || "");
     r.onerror = () => no(r.error);
-    r.readAsDataURL(file);
+    r.readAsDataURL(blob);
   });
 }
-async function nativeSave(file) {
+async function nativeTransfer(file, action) {
   const ms = window.Capacitor?.Plugins?.MediaSaver;
   if (!nativeApp || !ms || !file) return false;
-  const data = await fileToBase64(file);
-  await ms.saveMedia({ data, filename: file.name, mimeType: file.type || "image/jpeg" });
+  const mimeType = file.type || "image/jpeg";
+  // Stream large files (>= 2 MB, e.g. videos) in 1 MB chunks to avoid OOM in WebView bridge
+  if (file.size >= 2 * 1024 * 1024 && ms.beginUpload && ms.appendChunk && ms.finishUpload) {
+    const { id } = await ms.beginUpload({ filename: file.name, mimeType });
+    const CHUNK = 1024 * 1024;
+    for (let off = 0; off < file.size; off += CHUNK) {
+      const data = await blobToBase64(file.slice(off, off + CHUNK));
+      await ms.appendChunk({ id, data });
+    }
+    await ms.finishUpload({ id, action });
+    return true;
+  }
+  const data = await blobToBase64(file);
+  if (action === "share") await ms.shareMedia({ data, filename: file.name, mimeType });
+  else await ms.saveMedia({ data, filename: file.name, mimeType });
   return true;
 }
+async function nativeSave(file) { return nativeTransfer(file, "save"); }
 async function download() {
   try {
     if (await nativeSave(out)) { sfx.pop(); $("saveHint").textContent = "Saved to your Gallery (Pixelr album)."; return; }
@@ -516,13 +538,10 @@ async function download() {
   const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads.";
 }
 async function share(f = out) {
-  const ms = window.Capacitor?.Plugins?.MediaSaver;
-  if (nativeApp && ms?.shareMedia && f) {
+  if (nativeApp && f) {
     try {
-      const data = await fileToBase64(f);
-      await ms.shareMedia({ data, filename: f.name, mimeType: f.type || "image/jpeg" });
-      return;
-    } catch (e) { console.warn(e); }
+      if (await nativeTransfer(f, "share")) return;
+    } catch (e) { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; return; }
   }
   try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } }
 }
@@ -533,7 +552,7 @@ async function reframe(blob, W, H, name = origName || "pixelr.jpg") { const im =
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
-function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); if (origBmp) { origBmp.close(); origBmp = null; } clearTimeout(reframeT); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+function show(blob, name, item = null, at = -1) { wmSeq++; if (outUrl) URL.revokeObjectURL(outUrl); if (origBmp) { origBmp.close(); origBmp = null; } clearTimeout(reframeT); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
   syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
@@ -541,17 +560,17 @@ function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectUR
   if (!video && wmFrame !== "none") renderOut();
   else if (!video) queueReframe(blob, mine, name);
   $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { $("saveHint").textContent = hint; if (!video && kind && !ready2[kind] && out) ready2[kind] = await reframe(out, 1080, kind === "story" ? 1920 : 1350, origName).catch(() => null); share((!video && ready2[kind]) || out); }; return b; }));
-  $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); }
+  $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); syncVolumeShutter(); }
 $("rBack").onclick = () => $("result").close();
-$("result").onclose = () => { wmSeq++; clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
+$("result").onclose = () => { wmSeq++; clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; syncVolumeShutter(); if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";
 function syncTex() { $("tex").hidden = st.fx.snap !== "block"; }
 function texNow(m) { $("texNow").textContent = m || (packName ? `Using ${packName}` : "Using the built-in blocks."); $("texReset").hidden = !packName; }
 function applyPack(tiles, name) { eng.useTiles(tiles); packName = name; dirty = true; refreshThumbs(); }
-$("tex").onclick = () => { texNow(); $("texbox").showModal(); };
-$("texClose").onclick = () => $("texbox").close(); $("texPick").onclick = () => $("packFile").click();
+$("tex").onclick = () => { texNow(); $("texbox").showModal(); syncVolumeShutter(); };
+$("texClose").onclick = () => $("texbox").close(); $("texbox").onclose = () => syncVolumeShutter(); $("texPick").onclick = () => $("packFile").click();
 $("texReset").onclick = async () => { applyPack(null, ""); texNow(); try { await dropPack(); } catch { } };
 $("packFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) usePack(f); };
 async function usePack(f) { $("texPick").disabled = true; texNow("Reading blocks…");

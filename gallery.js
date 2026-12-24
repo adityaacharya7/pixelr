@@ -17,9 +17,12 @@ async function keep(blob, name) { const video = blob.type.startsWith("video"); l
 let lastName = "", nth = 1;
 async function finish(blob, name) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
   blob = await mended(blob); let item = null; try { item = await keep(blob, name); } catch (e) { console.warn(e); }
-  if (autoSave) { saveFile(new File([blob], name, { type: blob.type })); toast(item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.", 1800); if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return; }
+  if (autoSave) { const ok = await saveFile(new File([blob], name, { type: blob.type })); toast(ok ? (item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.") : (item ? "Couldn't save to your phone. Kept in Pixelr gallery." : "Couldn't save this one. Check storage permissions."), 2400); if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return; }
   show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
-async function saveFile(f) { try { if (await nativeSave(f)) return; } catch (e) { console.warn(e); } const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+async function saveFile(f) {
+  if (nativeApp) { try { return await nativeSave(f); } catch (e) { console.warn(e); return false; } }
+  const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true;
+}
 
 let faceUrl; function galFace(i) { const b = $("galBtn"); if (faceUrl) URL.revokeObjectURL(faceUrl); faceUrl = null; if (!i) return icon(b, "gallery"); const m = new Image(); m.alt = ""; m.src = faceUrl = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); b.replaceChildren(m); }
 async function galDraw() { try { items = await galList(); } catch (e) { console.warn(e); items = []; } urls.forEach(u => URL.revokeObjectURL(u)); urls = []; galFace(items[0]);
@@ -28,24 +31,24 @@ async function galDraw() { try { items = await galList(); } catch (e) { console.
   $("galEmpty").hidden = items.length > 0; $("galSelect").hidden = !items.length; galBar(); }
 function galBar() { const n = picked?.size || 0; $("galSelect").textContent = picked ? "Cancel" : "Select"; $("galActs").hidden = !picked; $("gal").classList.toggle("picking", !!picked); $("galTitle").textContent = !picked ? "Your pix" : n ? `${n} selected` : "Select pix";
   $("galShare").disabled = $("galDel").disabled = !n; $("galDel").textContent = "Delete"; $("galShare").textContent = iOS ? "Save or share" : "Share"; $("galShare").hidden = !navigator.canShare; $("galSave").hidden = iOS; $("galSave").disabled = !n; }
-// files are read as you select them, so the share menu can open straight away
-async function galPick(i, b) { if (picked.has(i.id)) picked.delete(i.id); else picked.set(i.id, null); b.setAttribute("aria-pressed", picked.has(i.id)); galBar(); if (picked.has(i.id)) { const p = picked, f = await galFile(i).catch(() => null); if (f && p.has(i.id)) p.set(i.id, f); } }
-const galFiles = () => [...picked.values()].filter(Boolean);
+// files start loading as you select them, and Save/Share await any still in flight
+function galPick(i, b) { if (picked.has(i.id)) picked.delete(i.id); else picked.set(i.id, galFile(i).catch(() => null)); b.setAttribute("aria-pressed", picked.has(i.id)); galBar(); }
+async function galFiles() { return (await Promise.all([...picked.values()])).filter(Boolean); }
 async function galOpen(n) { const i = items[n]; try { show(await galFile(i), i.name, i, n); } catch (e) { console.warn(e); toast("That one couldn't be opened."); } }
 function galStop() { picked = null; for (const b of $("galGrid").children) b.removeAttribute("aria-pressed"); galBar(); }
 
-$("galBtn").onclick = async () => { if (rec) return; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); $("galGrid").scrollTop = 0; };
-$("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { galStop(); urls.forEach(u => URL.revokeObjectURL(u)); urls = []; $("galGrid").replaceChildren(); dirty = true; };
+$("galBtn").onclick = async () => { if (rec) return; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); syncVolumeShutter(); $("galGrid").scrollTop = 0; };
+$("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { galStop(); urls.forEach(u => URL.revokeObjectURL(u)); urls = []; $("galGrid").replaceChildren(); syncVolumeShutter(); dirty = true; };
 $("galSelect").onclick = () => { sfx.click(); if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
-$("galShare").onclick = async () => { const files = galFiles(); if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos."; try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; } };
-$("galSave").onclick = async () => { const f = galFiles(); galStop(); for (const x of f) { saveFile(x); await wait(350); } };
+$("galShare").onclick = async () => { $("galShare").disabled = true; const files = await galFiles(); $("galShare").disabled = !(picked?.size); if (!files.length) return $("galNote").textContent = "Couldn't load the selected files."; if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos."; try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; } };
+$("galSave").onclick = async () => { $("galSave").disabled = true; const files = await galFiles(); galStop(); let failed = 0; for (const x of files) { if (!await saveFile(x)) failed++; await wait(250); } if (failed) $("galNote").textContent = `${failed} item${failed > 1 ? "s" : ""} couldn't be saved. Check storage permissions.`; };
 $("galDel").onclick = async () => { const b = $("galDel"), n = picked.size; if (!b.textContent.startsWith("Tap")) return b.textContent = `Tap again to delete ${n}`; await galDrop([...picked.keys()]); picked = null; await galDraw(); };
 
 /* delete, and swipe between pix, on the viewing screen */
 $("rDel").onclick = async () => { const b = $("rDel"); if (!b.textContent.startsWith("Tap")) return b.textContent = "Tap again to delete"; await galDrop([shown.item.id]); $("result").close(); await galDraw(); };
 let sx = null; $("shot").addEventListener("pointerdown", e => { sx = [e.clientX, e.clientY]; });
 $("shot").addEventListener("pointerup", e => { if (!sx || shown.at < 0) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; const n = shown.at + (dx < 0 ? 1 : -1); if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && items[n]) galOpen(n); });
-addEventListener("keydown", e => { if (!$("result").open || shown.at < 0) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });
+addEventListener("keydown", e => { if (!$("result").open || shown.at < 0 || e.target.closest("input,textarea,[contenteditable]")) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });
 
 /* auto-save switch */
 $("autoSave").checked = autoSave; $("autoSave").onchange = e => { sfx.click(); autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };

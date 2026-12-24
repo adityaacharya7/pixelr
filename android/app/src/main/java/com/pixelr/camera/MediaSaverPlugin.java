@@ -1,5 +1,6 @@
 package com.pixelr.camera;
 
+import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -17,21 +18,158 @@ import android.util.Base64;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-@CapacitorPlugin(name = "MediaSaver")
+@CapacitorPlugin(
+    name = "MediaSaver",
+    permissions = {
+        @Permission(alias = "storage", strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE })
+    }
+)
 public class MediaSaverPlugin extends Plugin {
+    private static final String ALBUM = "Pixelr";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Map<String, UploadSession> uploads = new ConcurrentHashMap<>();
+
+    private static final class UploadSession {
+        final File file;
+        final String filename;
+        final String mimeType;
+        UploadSession(File file, String filename, String mimeType) {
+            this.file = file;
+            this.filename = filename;
+            this.mimeType = mimeType;
+        }
+    }
+
+    private boolean needsLegacyStoragePermission() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+            && getPermissionState("storage") != PermissionState.GRANTED;
+    }
+
+    @PermissionCallback
+    private void storagePermsCallback(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) {
+            if ("finishUpload".equals(call.getMethodName())) {
+                finishUpload(call);
+            } else {
+                saveMedia(call);
+            }
+        } else {
+            call.reject("Storage permission denied");
+        }
+    }
+
+    private void copyStream(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            out.write(buf, 0, n);
+        }
+    }
+
+    private void writeToGallery(InputStream in, String filename, String mimeType) throws IOException {
+        boolean isVideo = mimeType != null && mimeType.startsWith("video/");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri collection = isVideo
+                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String relDir = (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/" + ALBUM;
+
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, relDir);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+            Uri uri = resolver.insert(collection, values);
+            if (uri == null) throw new IOException("Could not create MediaStore entry");
+
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IOException("Failed to open output stream");
+                copyStream(in, out);
+            } catch (IOException e) {
+                resolver.delete(uri, null, null);
+                throw e;
+            }
+
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, done, null, null);
+        } else {
+            File baseDir = Environment.getExternalStoragePublicDirectory(
+                isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES
+            );
+            File albumDir = new File(baseDir, ALBUM);
+            if (!albumDir.exists() && !albumDir.mkdirs()) {
+                throw new IOException("Could not create Pixelr album directory");
+            }
+            File outFile = new File(albumDir, new File(filename).getName());
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                copyStream(in, fos);
+            }
+            MediaScannerConnection.scanFile(
+                getContext(),
+                new String[] { outFile.getAbsolutePath() },
+                new String[] { mimeType },
+                null
+            );
+        }
+    }
+
+    private void openShareChooser(File shareFile, String mimeType, PluginCall call) {
+        Uri uri = FileProvider.getUriForFile(
+            getContext(),
+            getContext().getPackageName() + ".fileprovider",
+            shareFile
+        );
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType(mimeType);
+        share.putExtra(Intent.EXTRA_STREAM, uri);
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        Intent chooser = Intent.createChooser(share, "Share via");
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        getActivity().runOnUiThread(() -> {
+            getActivity().startActivity(chooser);
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        });
+    }
+
+    private File prepareShareFile(String filename) {
+        File shareDir = new File(getContext().getCacheDir(), "share");
+        if (!shareDir.exists()) shareDir.mkdirs();
+        File[] old = shareDir.listFiles();
+        if (old != null) {
+            for (File f : old) {
+                if (System.currentTimeMillis() - f.lastModified() > 3600000L) f.delete();
+            }
+        }
+        return new File(shareDir, new File(filename).getName());
+    }
 
     @PluginMethod
     public void saveMedia(PluginCall call) {
@@ -43,74 +181,20 @@ public class MediaSaverPlugin extends Plugin {
             call.reject("Missing data or filename");
             return;
         }
+        if (needsLegacyStoragePermission()) {
+            requestPermissionForAlias("storage", call, "storagePermsCallback");
+            return;
+        }
 
         io.execute(() -> {
-            byte[] bytes;
             try {
-                bytes = Base64.decode(base64, Base64.DEFAULT);
-            } catch (IllegalArgumentException e) {
-                call.reject("Invalid base64 data", e);
-                return;
-            }
-
-            boolean isVideo = mimeType != null && mimeType.startsWith("video/");
-            String album = "Pixelr";
-
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ContentResolver resolver = getContext().getContentResolver();
-                    Uri collection = isVideo
-                        ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                        : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-                    String relDir = (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/" + album;
-
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, relDir);
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-                    Uri uri = resolver.insert(collection, values);
-                    if (uri == null) {
-                        call.reject("Could not create MediaStore entry");
-                        return;
-                    }
-
-                    try (OutputStream out = resolver.openOutputStream(uri)) {
-                        if (out == null) throw new IOException("Failed to open output stream");
-                        out.write(bytes);
-                    } catch (IOException e) {
-                        resolver.delete(uri, null, null);
-                        throw e;
-                    }
-
-                    ContentValues done = new ContentValues();
-                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    resolver.update(uri, done, null, null);
-                } else {
-                    File baseDir = Environment.getExternalStoragePublicDirectory(
-                        isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES
-                    );
-                    File albumDir = new File(baseDir, album);
-                    if (!albumDir.exists() && !albumDir.mkdirs()) {
-                        call.reject("Could not create Pixelr album directory");
-                        return;
-                    }
-                    File outFile = new File(albumDir, filename);
-                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                        fos.write(bytes);
-                    }
-                    MediaScannerConnection.scanFile(
-                        getContext(),
-                        new String[] { outFile.getAbsolutePath() },
-                        new String[] { mimeType },
-                        null
-                    );
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                try (InputStream in = new ByteArrayInputStream(bytes)) {
+                    writeToGallery(in, filename, mimeType);
                 }
-
                 JSObject ret = new JSObject();
                 ret.put("saved", true);
-                ret.put("album", album);
+                ret.put("album", ALBUM);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Failed to save to gallery: " + e.getMessage(), e);
@@ -132,46 +216,117 @@ public class MediaSaverPlugin extends Plugin {
         io.execute(() -> {
             try {
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-                File shareDir = new File(getContext().getCacheDir(), "share");
-                if (!shareDir.exists()) shareDir.mkdirs();
-
-                File[] old = shareDir.listFiles();
-                if (old != null) {
-                    for (File f : old) {
-                        if (System.currentTimeMillis() - f.lastModified() > 3600000L) f.delete();
-                    }
-                }
-
-                String safeName = new File(filename).getName();
-                File outFile = new File(shareDir, safeName);
+                File outFile = prepareShareFile(filename);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     fos.write(bytes);
                 }
-
-                Uri uri = FileProvider.getUriForFile(
-                    getContext(),
-                    getContext().getPackageName() + ".fileprovider",
-                    outFile
-                );
-
-                Intent share = new Intent(Intent.ACTION_SEND);
-                share.setType(mimeType);
-                share.putExtra(Intent.EXTRA_STREAM, uri);
-                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-                Intent chooser = Intent.createChooser(share, "Share via");
-                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-
-                getActivity().runOnUiThread(() -> {
-                    getActivity().startActivity(chooser);
-                    JSObject ret = new JSObject();
-                    ret.put("shared", true);
-                    call.resolve(ret);
-                });
+                openShareChooser(outFile, mimeType, call);
             } catch (Exception e) {
                 call.reject("Failed to open share sheet: " + e.getMessage(), e);
             }
         });
+    }
+
+    /* ---------- Chunked streaming upload for large videos (avoids OOM) ---------- */
+    @PluginMethod
+    public void beginUpload(PluginCall call) {
+        String filename = call.getString("filename", "pixelr.mp4");
+        String mimeType = call.getString("mimeType", "video/mp4");
+        io.execute(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "uploads");
+                if (!dir.exists()) dir.mkdirs();
+                File[] stale = dir.listFiles();
+                if (stale != null) {
+                    for (File f : stale) {
+                        if (System.currentTimeMillis() - f.lastModified() > 3600000L) f.delete();
+                    }
+                }
+                String id = UUID.randomUUID().toString();
+                File tmp = new File(dir, id + ".part");
+                uploads.put(id, new UploadSession(tmp, new File(filename).getName(), mimeType));
+                JSObject ret = new JSObject();
+                ret.put("id", id);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Failed to start upload: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void appendChunk(PluginCall call) {
+        String id = call.getString("id");
+        String data = call.getString("data");
+        UploadSession sess = id != null ? uploads.get(id) : null;
+        if (sess == null || data == null) {
+            call.reject("Invalid upload session or chunk");
+            return;
+        }
+        io.execute(() -> {
+            try {
+                byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+                try (FileOutputStream fos = new FileOutputStream(sess.file, true)) {
+                    fos.write(bytes);
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Failed to append chunk: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void finishUpload(PluginCall call) {
+        String id = call.getString("id");
+        String action = call.getString("action", "save");
+        UploadSession sess = id != null ? uploads.get(id) : null;
+        if (sess == null) {
+            call.reject("Invalid upload session");
+            return;
+        }
+        if ("save".equals(action) && needsLegacyStoragePermission()) {
+            requestPermissionForAlias("storage", call, "storagePermsCallback");
+            return;
+        }
+        uploads.remove(id);
+        io.execute(() -> {
+            try {
+                if ("share".equals(action)) {
+                    File shareFile = prepareShareFile(sess.filename);
+                    if (!sess.file.renameTo(shareFile)) {
+                        try (InputStream in = new FileInputStream(sess.file);
+                             OutputStream out = new FileOutputStream(shareFile)) {
+                            copyStream(in, out);
+                        }
+                        sess.file.delete();
+                    }
+                    openShareChooser(shareFile, sess.mimeType, call);
+                } else {
+                    try (InputStream in = new FileInputStream(sess.file)) {
+                        writeToGallery(in, sess.filename, sess.mimeType);
+                    } finally {
+                        sess.file.delete();
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("saved", true);
+                    ret.put("album", ALBUM);
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                sess.file.delete();
+                call.reject("Failed to finalize media: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setVolumeShutter(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).setVolumeShutterEnabled(enabled);
+        }
+        call.resolve();
     }
 
     @PluginMethod
