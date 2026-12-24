@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.opengl.GLSurfaceView;
+import android.hardware.camera2.CaptureRequest;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,10 +26,14 @@ import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.OptIn;
+import androidx.camera.camera2.interop.Camera2Interop;
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraSelector;
 import androidx.camera.core.Preview;
 import androidx.camera.core.SurfaceRequest;
+import androidx.camera.core.resolutionselector.AspectRatioStrategy;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
 import androidx.camera.lifecycle.ProcessCameraProvider;
@@ -49,7 +54,12 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
     private Button fpsButton, filterButton, sizeButton;
     private ProcessCameraProvider provider;
     private boolean contextReady, front;
-    private int wantFps = 60;
+    private static final String[] MODES = {"NORMAL", "FORCE 60", "MANUAL 60", "SLOW-MO"};
+    private int mode;
+    private boolean info;
+    private String report = "";
+    private HighSpeed highSpeed;
+    private final Runnable openHighSpeed = this::bindHighSpeed;
     private String camera = "", offered = "", error = "";
     private long lastStats;
 
@@ -58,6 +68,8 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         front = getIntent().getBooleanExtra("front", false);
+        mode = getIntent().getIntExtra("mode", 0);
+        highSpeed = new HighSpeed(this, ui, this::onError);
         frameThread = new HandlerThread("frames"); frameThread.start();
 
         view = new GLSurfaceView(this);
@@ -77,9 +89,10 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
         root.addView(stats, top);
         LinearLayout row = new LinearLayout(this);
         filterButton = button(row, () -> { renderer.filter = !renderer.filter; labels(); });
-        fpsButton = button(row, () -> { wantFps = wantFps == 60 ? 30 : 60; labels(); bind(); });
+        fpsButton = button(row, () -> { mode = (mode + 1) % MODES.length; labels(); bind(); });
         sizeButton = button(row, () -> { renderer.longSide = renderer.longSide == 1080 ? 1920 : 1080; labels(); });
         button(row, () -> { front = !front; bind(); }).setText("FLIP");
+        button(row, () -> { info = !info; showStats(); }).setText("INFO");
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); bottom.bottomMargin = 48;
         root.addView(row, bottom);
         setContentView(root);
@@ -98,14 +111,14 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
 
     private void labels() {
         filterButton.setText(renderer.filter ? "Y2K" : "ORIGINAL");
-        fpsButton.setText(wantFps + " FPS");
+        fpsButton.setText(MODES[mode]);
         sizeButton.setText("DRAW " + renderer.longSide);
     }
 
     private void openProvider() {
         var future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {
-            try { provider = future.get(); bind(); } catch (Exception e) { onError("camera: " + e); }
+            try { provider = future.get(); report = highSpeed.report(); Log.i(TAG, "REPORT" + report.replace('\n', '|')); bind(); } catch (Exception e) { onError("camera: " + e); }
         }, ContextCompat.getMainExecutor(this));
     }
 
@@ -130,8 +143,11 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
     private void bind() {
         if (provider == null || !contextReady || isDestroyed()) return;
         error = "";
+        ui.removeCallbacks(openHighSpeed); highSpeed.close();
         try {
             provider.unbindAll();
+            // CameraX lets go of the camera a moment later
+            if (mode == 3) { camera = "opening high speed"; ui.postDelayed(openHighSpeed, 700); return; }
             CameraSelector selector = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA;
             List<CameraInfo> found = selector.filter(provider.getAvailableCameraInfos());
             if (found.isEmpty()) { onError("No " + (front ? "front" : "rear") + " camera"); return; }
@@ -140,20 +156,45 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
             StringBuilder all = new StringBuilder();
             for (Range<Integer> r : ranges) all.append(r.getLower()).append('-').append(r.getUpper()).append(' ');
             offered = all.toString().trim();
-            Range<Integer> range = pick(ranges, wantFps);
+            Range<Integer> range = pick(ranges, 60);
             Preview.Builder b = new Preview.Builder().setResolutionSelector(new ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                 .setResolutionStrategy(new ResolutionStrategy(new Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build());
-            if (range != null) b.setTargetFrameRate(range);
+            if (mode == 0 && range != null) b.setTargetFrameRate(range);
+            if (mode > 0) unlisted(b);
             Preview preview = b.build();
-            String asked = (front ? "FRONT" : "REAR") + " asked " + (range == null ? "auto" : range.getLower() + "-" + range.getUpper());
+            String asked = (front ? "FRONT" : "REAR") + " asked " + (mode > 0 ? MODES[mode] : range == null ? "auto" : range.getLower() + "-" + range.getUpper() + " fps");
             preview.setSurfaceProvider(request -> feed(request, asked));
             provider.bindToLifecycle(this, selector, preview);
         } catch (Exception e) { onError("bind: " + e); }
     }
 
+    /** Asks for 60 although the phone doesn't list it: as an automatic range, or by timing every frame ourselves. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void unlisted(Preview.Builder b) {
+        Camera2Interop.Extender<Preview> x = new Camera2Interop.Extender<>(b);
+        if (mode == 1) { x.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(60, 60)); return; }
+        x.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+        x.setCaptureRequestOption(CaptureRequest.SENSOR_FRAME_DURATION, 16_666_666L);
+        x.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, 10_000_000L);
+        x.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, 800);
+    }
+
+    private void bindHighSpeed() {
+        if (mode != 3 || isDestroyed()) return;
+        try {
+            String opened = highSpeed.open(front, (size, ready) -> view.queueEvent(() -> {
+                SurfaceTexture[] st = new SurfaceTexture[1]; int[] id = new int[1];
+                Surface surface = renderer.openSurface(size.getWidth(), size.getHeight(), st, id);
+                ui.post(() -> { highSpeed.onRelease(() -> view.queueEvent(() -> renderer.closeSurface(st[0], surface, id))); ready.accept(surface); });
+            }));
+            if (opened == null) onError("this camera has no fixed high speed mode"); else camera = (front ? "FRONT " : "REAR ") + opened;
+        } catch (Exception e) { onError("high speed: " + e); }
+    }
+
     private void feed(SurfaceRequest request, String asked) {
         Size s = request.getResolution();
-        camera = asked + " fps, " + s.getWidth() + "x" + s.getHeight();
+        camera = asked + ", " + s.getWidth() + "x" + s.getHeight();
         view.queueEvent(() -> {
             SurfaceTexture[] st = new SurfaceTexture[1]; int[] id = new int[1];
             Surface surface = renderer.openSurface(s.getWidth(), s.getHeight(), st, id);
@@ -174,11 +215,11 @@ public class MainActivity extends ComponentActivity implements FeedRenderer.Even
         String text = String.format(Locale.US, "CAMERA %.0f fps   DRAWN %.0f fps   worst gap %d ms\n%s, %s\noffers: %s\n%s %s, Android %s, screen %.0f Hz%s",
             cam, drawn, gap, camera, renderer.size, offered, Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE,
             getWindowManager().getDefaultDisplay().getRefreshRate(), error.isEmpty() ? "" : "\nERROR " + error);
-        stats.setText(text);
+        stats.setText(info ? text + "\n" + report : text);
         Log.i(TAG, text.replace('\n', '|'));
     }
 
-    @Override protected void onResume() { super.onResume(); view.onResume(); lastStats = SystemClock.elapsedRealtime(); ui.postDelayed(everySecond, 1000); }
-    @Override protected void onPause() { ui.removeCallbacks(everySecond); view.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); view.onResume(); lastStats = SystemClock.elapsedRealtime(); ui.postDelayed(everySecond, 1000); if (mode == 3) bind(); }
+    @Override protected void onPause() { ui.removeCallbacks(everySecond); ui.removeCallbacks(openHighSpeed); highSpeed.close(); view.onPause(); super.onPause(); }
     @Override protected void onDestroy() { super.onDestroy(); frameThread.quitSafely(); }
 }
