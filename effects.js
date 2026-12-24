@@ -296,6 +296,7 @@ c=mix(c,c*.72+.17,a3.y);c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*6
     const now = new Date(), run = (P, c, ch, flip, fx) => { gl.useProgram(P.p); const u = P.u; if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p)); gl.uniform2f(u.R, W, H); gl.uniform2f(u.C, c, ch); gl.uniform3f(u.D, now.getDate(), now.getMonth() + 1, now.getFullYear() % 100); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, flip); if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3); };
     if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
     [[gl.TEXTURE_2D, letters], [gl.TEXTURE_2D_ARRAY, this.blocks], [gl.TEXTURE_2D_ARRAY, this.emoji], [gl.TEXTURE_3D, this.blockLut], [gl.TEXTURE_3D, this.emojiLut]].forEach(([t, x], i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(t, x); });
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t);
     const dst = o.thumb ? this.buffer("to", W, H, false) : null; gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
     if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
     gl.viewport(0, 0, W, H); run(P, c, ch, dst ? 0 : 1, o.fx);

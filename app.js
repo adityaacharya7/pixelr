@@ -47,11 +47,11 @@ const probe = document.createElement("canvas"); probe.width = probe.height = 48;
 function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math.min(c[0], c[0] + c[2]) * W | 0, y = c[1] * H | 0, d = eng.probe(x, y, Math.abs(c[2]) * W | 0, c[3] * H | 0, levFresh); if (!d) return; const v = []; for (let i = 0; i < d.length; i += 4) v.push(.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]); if (st.mode === "pro" && st.screen === "camera") histogram(v); v.sort((a, b) => a - b);
   const lo = Math.min(.12, v[46] / 255 * .5), hi = Math.max(.45, Math.min(1, v[2257] / 255 * 1.03)), k = levFresh ? 1 : .2; lev = [lev[0] + (lo - lev[0]) * k, lev[1] + (hi - lev[1]) * k]; levFresh = false; }
 // turns the 0 to 100 sliders into numbers for the shader
-const adjust = (a = st.adj) => { const n = v => (v - 50) / 50; return { adj: [.84 * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100] }; };
+const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100] }; };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = (st.sizes[fx.id] ?? 50) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
-  return eng.render({ fx, look: fx.look, cols: colsFor(fx), long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust()), time: performance.now() / 1000, ...o }); }
+  return eng.render({ fx, look: fx.look, cols: colsFor(fx), long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
 let last = 0, slow = 0;
 // send a frame to the graphics chip only when there is a new one
@@ -79,7 +79,10 @@ let favs = [];
 try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
 try {
   const savedFx = localStorage.lastFx && ALL.find(f => f.id === localStorage.lastFx);
-  if (savedFx) st.fx = savedFx;
+  if (savedFx) {
+    st.fx = savedFx;
+    if (savedFx.adj) { st.saved = { adj: { ...S0 }, aspect: st.aspect }; st.adj = { ...S0, ...savedFx.adj }; }
+  }
   if (localStorage.lastCat && (localStorage.lastCat === "Favs" || CATS.includes(localStorage.lastCat))) st.cat = localStorage.lastCat;
   else if (savedFx && savedFx !== FX[0]) st.cat = savedFx.cat;
   const savedAsp = +localStorage.lastAspect;
@@ -118,8 +121,10 @@ function buildBar() {
 }
 ["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
 let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
-  // a mode brings its own settings and shape; leaving it puts yours back
-  if (f.adj) { st.saved ??= { adj: st.adj, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect); } else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect); st.saved = null; }
+  // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
+  if (f === FX[0]) { st.adj = { ...S0 }; st.meter = 1; levFresh = true; if (st.saved) { if (!rec) setShape(st.saved.aspect); st.saved = null; } }
+  else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect); }
+  else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
   syncFavBtn();
   $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
