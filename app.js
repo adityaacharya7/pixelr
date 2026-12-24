@@ -778,7 +778,7 @@ $("updCheck").onclick = async () => {
 };
 $("updGet").onclick = () => { sfx.click(); if (latestApkUrl) openExternal(latestApkUrl); };
 $("updReleases").onclick = () => { sfx.click(); openExternal(REPO_RELEASES_PAGE); };
-$("setWhatsNew").onclick = () => { sfx.click(); $("settings").close(); openWhatsNew(); };
+$("setWhatsNew").onclick = () => { sfx.click(); $("settings").close(); openWhatsNew(CHANGELOG, null, "Release history"); };
 $("setReset").onclick = () => {
   sfx.click();
   const b = $("setReset");
@@ -814,34 +814,90 @@ addEventListener("keydown", e => {
   }
 });
 
-/* ---------- What's New (shown once per update) ---------- */
-const WHATS_NEW = {
-  id: "2026-12-24-r2",
-  items: [
-    ["Active filter stays centered:", "Switching tabs keeps your active look centered, remembers scroll per tab, and renders visible thumbnails first."],
-    ["Filter Strength slider (0–100%):", "Dial back the intensity of any of the 130+ filters right inside Adjust."],
-    ["Hold-to-compare & Horizon level:", "Holding the viewfinder shows an ORIGINAL badge; enable the gyro Horizon level inside Settings."],
-    ["Keyboard shortcuts & What's new:", "Use Space to shoot, ←/→ to switch filters, F to flip, and reopen What's new anytime in Settings."]
-  ]
-};
-function openWhatsNew(key = null) {
+/* ---------- What's New (cumulative across skipped updates) ---------- */
+const CHANGELOG = [
+  {
+    build: 13,
+    label: "v1.0.13",
+    items: [
+      ["Cumulative What's new:", "Skipping updates now lists every release you missed in between (newest first), instead of only the latest build."],
+      ["Full release history:", "Open MENU → Settings → What's new anytime to browse the full scrollable update log."]
+    ]
+  },
+  {
+    build: 12,
+    label: "v1.0.12",
+    items: [
+      ["Auto-save print frames:", "Auto-save to phone now applies your chosen default Stamp, Polaroid, or 35mm frame automatically."],
+      ["Desktop centering & Android camera fix:", "Fixed active-filter centering offset on wide screens and prevented duplicate camera opens on first-launch permission prompts."],
+      ["Settings reset polish:", "Resetting settings now resets your default print frame and restarts the viewfinder cleanly."]
+    ]
+  },
+  {
+    build: 11,
+    label: "v1.0.11",
+    items: [
+      ["Active filter stays centered:", "Switching tabs keeps your active look centered, remembers scroll per tab, and renders visible thumbnails first."],
+      ["Filter Strength slider (0–100%):", "Dial back the intensity of any of the 130+ filters right inside Adjust."],
+      ["Hold-to-compare & Horizon level:", "Holding the viewfinder shows an ORIGINAL badge; enable the accelerometer Horizon level in Settings."],
+      ["Keyboard shortcuts:", "Use Space to shoot, ←/→ to switch filters, F to flip, G for grid, and M for menu."]
+    ]
+  },
+  {
+    build: 10,
+    label: "v1.0.10",
+    items: [
+      ["True Original camera:", "Direct single-pass raw feed with zero leftover filters and full resolution restored."],
+      ["Fixed camera freeze on resume:", "Cleanly pauses and restarts the camera when backgrounding or reopening Pixelr."],
+      ["Settings & in-app updates:", "New MENU → Settings & Updates for mirror selfies, photo quality, haptics, and 1-tap APK updates."]
+    ]
+  }
+];
+function readSeenBuild() {
+  try {
+    if (localStorage.seenBuild != null) return +localStorage.seenBuild || 0;
+    const old = localStorage.seenUpdate;
+    if (!old) return 0;
+    const m = String(old).match(/^b(\d+)$/);
+    if (m) return +m[1];
+    if (old === "2026-12-24-r1") return 10;
+    if (old === "2026-12-24-r2") return 12;
+    return 0;
+  } catch { return 0; }
+}
+function openWhatsNew(entries, markBuild = null, title = "What's new") {
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0 };
-  $("wnVer").textContent = bi.build ? `v${bi.version}` : "NEW";
-  $("wnList").replaceChildren(...WHATS_NEW.items.map(([lead, body]) => {
-    const li = document.createElement("li");
-    const b = document.createElement("b"); b.textContent = lead + " ";
-    li.append(b, document.createTextNode(body));
-    return li;
+  $("wnTitle").textContent = title;
+  $("wnVer").textContent = bi.build ? `v${bi.version}` : CHANGELOG[0].label;
+  $("wnBody").replaceChildren(...entries.map(rel => {
+    const box = document.createElement("div"); box.className = "wn-rel";
+    const h = document.createElement("h3"); h.textContent = rel.label;
+    const ul = document.createElement("ul");
+    rel.items.forEach(([lead, body]) => {
+      const li = document.createElement("li");
+      const b = document.createElement("b"); b.textContent = lead + " ";
+      li.append(b, document.createTextNode(body));
+      ul.append(li);
+    });
+    box.append(h, ul);
+    return box;
   }));
-  $("whatsNew").onclose = () => { if (key) { try { localStorage.seenUpdate = key; } catch { } } syncVolumeShutter(); };
+  $("whatsNew").onclose = () => {
+    if (markBuild != null) { try { localStorage.seenBuild = String(markBuild); } catch { } }
+    syncVolumeShutter();
+  };
   $("wnClose").onclick = () => { sfx.click(); $("whatsNew").close(); };
   if (!$("whatsNew").open) { $("whatsNew").showModal(); syncVolumeShutter(); }
 }
 function maybeShowWhatsNew() {
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0 };
-  const key = bi.build ? `b${bi.build}` : WHATS_NEW.id;
-  try { if (localStorage.seenUpdate === key) return; } catch { return; }
-  openWhatsNew(key);
+  const current = Math.max(bi.build || 0, CHANGELOG[0].build);
+  const seen = readSeenBuild();
+  if (seen >= current) return;
+  // Fresh install shows only the latest entry; updaters see every skipped entry since `seen`
+  const entries = seen > 0 ? CHANGELOG.filter(r => r.build > seen) : [CHANGELOG[0]];
+  if (!entries.length) { try { localStorage.seenBuild = String(current); } catch { } return; }
+  openWhatsNew(entries, current, entries.length > 1 ? `What's new (${entries.length} updates)` : "What's new");
 }
 
 function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
