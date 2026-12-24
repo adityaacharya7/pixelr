@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pixelr</title>
 <meta name="description" content="A camera full of digicams, films and old photo styles. Snap a pix, pick a look, share it.">
-<meta name="theme-color" content="#23292c">
+<meta name="theme-color" content="#0d1014">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pixelr">
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,10 +16,12 @@
 <main id="stage" aria-label="Preview">
   <canvas id="view"></canvas>
   <svg id="grid" aria-hidden="true"></svg>
+  <div id="flash" aria-hidden="true"></div>
   <div id="top">
     <button class="slot" id="back" data-i="close" aria-label="Back to camera"></button><h1 id="brand" aria-label="Pixelr"><img src="pixelr-192.png" alt=""><span>Pixelr</span></h1><i></i>
     <button class="slot" id="torch" data-i="torch" aria-label="Flashlight" aria-pressed="false" hidden></button>
     <button class="slot" id="timer" data-i="timer" aria-label="3 second timer" aria-pressed="false"></button>
+    <button class="slot" id="sfxBtn" data-i="sound" aria-label="Camera sounds" aria-pressed="true"></button>
     <button class="slot" id="sound" data-i="mute" aria-label="Sound" aria-pressed="false"></button>
     <button class="slot text" id="aspect" aria-label="Shape: original">Full</button>
     <button class="slot" id="gridBtn" data-i="grid" aria-label="Grid lines" aria-pressed="false"></button>
@@ -85,6 +87,6 @@
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 <video id="vid" playsinline muted></video>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="sfx.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
 </body>
 </html>

@@ -34,9 +34,9 @@ const galFiles = () => [...picked.values()].filter(Boolean);
 async function galOpen(n) { const i = items[n]; try { show(await galFile(i), i.name, i, n); } catch (e) { console.warn(e); toast("That one couldn't be opened."); } }
 function galStop() { picked = null; for (const b of $("galGrid").children) b.removeAttribute("aria-pressed"); galBar(); }
 
-$("galBtn").onclick = async () => { if (rec) return; picked = null; await galDraw(); $("gal").showModal(); $("galGrid").scrollTop = 0; };
-$("galClose").onclick = () => $("gal").close(); $("gal").onclose = () => { galStop(); dirty = true; };
-$("galSelect").onclick = () => { if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
+$("galBtn").onclick = async () => { if (rec) return; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); $("galGrid").scrollTop = 0; };
+$("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { galStop(); dirty = true; };
+$("galSelect").onclick = () => { sfx.click(); if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
 $("galShare").onclick = async () => { const files = galFiles(); if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos."; try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; } };
 $("galSave").onclick = async () => { const f = galFiles(); galStop(); for (const x of f) { saveFile(x); await wait(350); } };
 $("galDel").onclick = async () => { const b = $("galDel"), n = picked.size; if (!b.textContent.startsWith("Tap")) return b.textContent = `Tap again to delete ${n}`; await galDrop([...picked.keys()]); picked = null; await galDraw(); };
@@ -48,6 +48,6 @@ $("shot").addEventListener("pointerup", e => { if (!sx || shown.at < 0) return; 
 addEventListener("keydown", e => { if (!$("result").open || shown.at < 0) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });
 
 /* auto-save switch */
-$("autoSave").checked = autoSave; $("autoSave").onchange = e => { autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
+$("autoSave").checked = autoSave; $("autoSave").onchange = e => { sfx.click(); autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
 $("autoRow").hidden = iOS; $("galNote").textContent = iOS ? "iPhone doesn't let websites save to Photos by themselves. Tap Select, choose some, then Save or share to add them to Photos." : android ? "Auto-saved pix go to Downloads, which your phone's gallery shows as an album." : "Auto-saved pix go to your downloads folder.";
 galList().then(l => { lastId = l[0]?.id || 0; galFace(l[0]); }).catch(() => { });

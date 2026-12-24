@@ -73,14 +73,17 @@ function refreshThumbs() { queue = [...$("bar").children]; dirty = true; }
 const looksIn = cat => [FX[0], ...ALL.filter(f => f.cat === cat && f !== FX[0])];
 function buildBar() { $("bar").replaceChildren(...looksIn(st.cat).map(f => { const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name);  b.setAttribute("aria-pressed", f === st.fx); const n = document.createElement("span"); n.textContent = f.name; b.append(document.createElement("canvas"), n); b.onclick = () => choose(f); return b; }));
   for (const c of $("cats").children) { const on = c.textContent === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); } $("bar").scrollLeft = 0; refreshThumbs(); }
-CATS.forEach(c => { const b = document.createElement("button"); b.textContent = c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { st.fx = f; dirty = true; if (f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; buildBar(); }
+CATS.forEach(c => { const b = document.createElement("button"); b.textContent = c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; sfx.tick(true); buildBar(); }; $("cats").append(b); });
+let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; if (f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; buildBar(); }
   // a mode brings its own settings and shape; leaving it puts yours back
   if (f.adj) { st.saved ??= { adj: st.adj, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect); } else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset.fx === f.id; b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
   $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
 function setShape(i) { st.aspect = i; levFresh = true; $("aspect").textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); dirty = true; }
-$("aspect").onclick = () => setShape((st.aspect + 1) % SHAPES.length);
+$("aspect").onclick = () => { sfx.click(); setShape((st.aspect + 1) % SHAPES.length); };
+function syncSfx() { icon($("sfxBtn"), sfx.on ? "sound" : "mute"); $("sfxBtn").setAttribute("aria-pressed", sfx.on); $("sfxBtn").setAttribute("aria-label", sfx.on ? "Camera sounds: on" : "Camera sounds: muted"); }
+syncSfx();
+$("sfxBtn").onclick = () => { sfx.on = !sfx.on; syncSfx(); };
 
 /* ---------- screens ---------- */
 let toastT; function toast(m, ms = 5000) { $("toast").textContent = m; clearTimeout(toastT); if (m && ms) toastT = setTimeout(() => $("toast").textContent = "", ms); }
@@ -111,11 +114,11 @@ async function openCamera(device) {
 // shown over the camera area when it can't start
 function noCam(m) { $("nocam").hidden = !m; $("nocamText").textContent = m; $("shutter").disabled = !!m; }
 $("openCam").onclick = () => openCamera();
-$("flip").onclick = async () => { const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
+$("flip").onclick = async () => { sfx.click(); const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"), i = cams.findIndex(c => c.deviceId === st.device); openCamera(cams[(i + 1) % cams.length]?.deviceId); };
-$("torch").onclick = async () => { const on = $("torch").getAttribute("aria-pressed") !== "true"; try { if (!await camSet({ torch: on })) throw 0; $("torch").setAttribute("aria-pressed", on); } catch { toast("The flashlight isn't available on this camera."); } };
-$("timer").onclick = () => { st.timer = !st.timer; $("timer").setAttribute("aria-pressed", st.timer); };
-document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : "Take a pix"); showAdj(st.mode === "pro");
+$("torch").onclick = async () => { const on = $("torch").getAttribute("aria-pressed") !== "true"; try { if (!await camSet({ torch: on })) throw 0; sfx.click(); $("torch").setAttribute("aria-pressed", on); } catch { toast("The flashlight isn't available on this camera."); } };
+$("timer").onclick = () => { st.timer = !st.timer; sfx.click(); $("timer").setAttribute("aria-pressed", st.timer); };
+document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : "Take a pix"); showAdj(st.mode === "pro");
   if (st.mode !== "video") return stopMic(); if (mic) return;
   try { const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }); if (st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop()); mic = m; } catch { toast("Microphone is off, so videos will have no sound."); } });
 
@@ -137,11 +140,11 @@ $("sound").onclick = async () => { st.sound = !st.sound; await wire(); };
 
 /* ---------- take, record, save ---------- */
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `pixelr-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return; eng.upload(s); paint({ long: st.fx.id === "none" ? Math.max(w, h) : 2400 });
+async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return; sfx.shutter(); const fl = $("flash"); if (fl && !calm) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); } eng.upload(s); paint({ long: st.fx.id === "none" ? Math.max(w, h) : 2400 });
   const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0); paint(); dirty = true;
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg"); }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false;
-async function countdown() { counting = true; const mine = token; for (let i = 3; i && mine === token; i--) { $("count").textContent = i; await wait(1000); } $("count").textContent = ""; counting = false; return mine === token; }
+async function countdown() { counting = true; const mine = token; for (let i = 3; i && mine === token; i--) { $("count").textContent = i; sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token; }
 $("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting || !ready()) return; if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
@@ -155,10 +158,11 @@ async function record(file) {
     eng.upload(src()); paint(); const s = view.captureStream(30); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: 14e6 }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0;
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null;
+    r.onstop = () => { rec = null; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
+    if (!file) sfx.recStart();
     rec = r; r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
   } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { rec = null; vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
