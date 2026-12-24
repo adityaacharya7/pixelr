@@ -18,7 +18,7 @@ try {
 } catch { }
 const TIMERS = [0, 3, 5, 10, 15, 30];
 let hasHwTorch = false;
-const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
+const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"], ["2.39", 2.39, "cinema widescreen"]];
 const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
@@ -573,21 +573,22 @@ async function snapCanvas(longSize, quick = false) {
   return c;
 }
 let snapping = false;
+const lookName = () => st.fx === FX[0] ? "" : st.fx.name;
 async function photo() { if (snapping || !ready()) return; snapping = true;
   try {
-    const s = src(), [w, h] = dims(s), name = stamp() + ".jpg";
+    const s = src(), [w, h] = dims(s), name = stamp() + ".jpg", look = lookName();
     // a camera pix goes straight to the gallery button, unless Settings says to open each one
     const open = st.screen !== "camera" ? undefined : st.review;
     const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax, true);
-    const job = savePix(c.done || new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)), name, open);
+    const job = savePix(c.done || new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)), name, open, look);
     // when nothing covers the camera, the next pix can be taken while this one saves; three at once is all a phone's memory should hold
     if ((open ?? !autoSave) || saving >= 3) await job;
   } finally { snapping = false; } }
 // finishes pix one after another, in the order they were taken
 let saves = Promise.resolve(), saving = 0;
-function savePix(made, name, open) {
+function savePix(made, name, open, look) {
   saving++; made.catch(() => { });
-  return saves = saves.then(() => made).then(blob => blob ? finish(blob, name, open) : toast("The pix couldn't be saved. Try a larger Size setting."))
+  return saves = saves.then(() => made).then(blob => blob ? finish(blob, name, open, look) : toast("The pix couldn't be saved. Try a larger Size setting."))
     .catch(e => { console.error(e); toast("That pix couldn't be taken. Try again.", 2400); }).finally(() => { saving--; });
 }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
@@ -629,7 +630,7 @@ async function booth() {
     x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
     const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
     freeCanvas(outC);
-    if (blob) await finish(blob, stamp() + "-booth.jpg");
+    if (blob) await finish(blob, stamp() + "-booth.jpg", undefined, lookName());
   } finally {
     shots.forEach(freeCanvas);
     snapping = false;
@@ -728,23 +729,27 @@ addEventListener("pixelr:pause", suspendApp);
 addEventListener("pixelr:resume", () => { if (!document.hidden) resumeApp(); });
 
 /* ---------- result, print frames & watermark ---------- */
-let out = null, outUrl = null, origBlob = null, origBmp = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0, reframeT = 0, wmFrame = "none";
+let out = null, outUrl = null, origBlob = null, origBmp = null, origName = "", origLook = "", origTime = 0, wmSeq = 0, wmDeb = 0, reframeT = 0, wmFrame = "none";
 try {
   wmFrame = localStorage.wmFrame || (localStorage.wmOn === "1" ? "stamp" : "none");
   if (!["none", "stamp", "polaroid", "film35"].includes(wmFrame)) wmFrame = "none";
   $("wmName").value = localStorage.wmName || "";
   $("wmLoc").value = localStorage.wmLoc || "";
   $("wmTime").checked = localStorage.wmTime !== "0";
+  $("wmLook").checked = localStorage.wmLook !== "0";
 } catch { }
 function wmFmtTime(ts) {
   const d = new Date(ts || Date.now()), mo = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][d.getMonth()];
   const p = n => String(n).padStart(2, "0");
   return `${p(d.getDate())} ${mo} '${String(d.getFullYear()).slice(-2)}  ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-async function stampWatermark(blob, ts, frame = wmFrame) {
-  const owned = !origBmp;
-  const im = origBmp || await createImageBitmap(blob), iw = im.width, ih = im.height;
-  const name = $("wmName").value.trim(), loc = $("wmLoc").value.trim(), showTime = $("wmTime").checked;
+// look: the filter it was taken with, printed on the frame unless that is switched off
+async function stampWatermark(blob, ts, frame = wmFrame, look = "") {
+  // the open pix is already decoded, but another one may be saving in the background
+  const owned = !origBmp || blob !== origBlob;
+  const im = !owned ? origBmp : await createImageBitmap(blob), iw = im.width, ih = im.height;
+  if (!$("wmLook").checked) look = "";
+  const by = $("wmName").value.trim(), name = [look, by].filter(Boolean).join(" · "), loc = $("wmLoc").value.trim(), showTime = $("wmTime").checked;
   const rightParts = [];
   if (loc) rightParts.push(loc);
   if (showTime) rightParts.push(wmFmtTime(ts));
@@ -802,13 +807,16 @@ async function stampWatermark(blob, ts, frame = wmFrame) {
     x.font = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
     x.fillStyle = "#f5c542";
     x.textAlign = "left"; x.fillText("36A", side, Math.round(bar * 0.78));
-    x.textAlign = "right"; x.fillText("PIXELR 400", W - side, Math.round(bar * 0.78));
+    x.textAlign = "right"; x.fillText(look ? look.toUpperCase() : "PIXELR 400", W - side, Math.round(bar * 0.78));
     const botY = H - Math.round(bar * 0.78);
-    x.textAlign = "left"; x.fillText(name ? `PIXELR · ${name.toUpperCase()}` : "PIXELR", side, botY);
-    if (rightText) {
-      x.font = `700 ${Math.round(base * 0.95)}px "Chakra Petch", system-ui, sans-serif`;
-      x.textAlign = "right"; x.fillStyle = "#f5c542"; x.fillText(rightText, W - side, botY);
-    }
+    const leftText = by ? `PIXELR · ${by.toUpperCase()}` : "PIXELR";
+    const leftFont = k => `700 ${base * k}px "Silkscreen", ui-monospace, monospace`, rightFont = k => `700 ${Math.round(base * 0.95) * k}px "Chakra Petch", system-ui, sans-serif`;
+    // a long name and place share one line, so shrink both until they fit
+    x.font = leftFont(1); let need = x.measureText(leftText).width;
+    if (rightText) { x.font = rightFont(1); need += base + x.measureText(rightText).width; }
+    const k = Math.min(1, (W - side * 2) / need);
+    x.font = leftFont(k); x.textAlign = "left"; x.fillText(leftText, side, botY);
+    if (rightText) { x.font = rightFont(k); x.textAlign = "right"; x.fillText(rightText, W - side, botY); }
     const outB = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
     freeCanvas(c);
     return outB;
@@ -847,6 +855,7 @@ function syncWmUI(video) {
   const on = !video && wmFrame !== "none";
   $("wmFields").hidden = !on;
   $("wmTimeWrap").hidden = !on;
+  $("wmLookWrap").hidden = !on || !origLook;
   document.querySelectorAll("#frameBar button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
 }
 function queueReframe(blob, mine, name) {
@@ -865,7 +874,7 @@ function queueReframe(blob, mine, name) {
 let wmPending = null;
 async function renderOut() {
   if (!origBlob || origBlob.type.startsWith("video")) return;
-  const seq = ++wmSeq, expectedBlob = origBlob, expectedName = origName, expectedTime = origTime;
+  const seq = ++wmSeq, expectedBlob = origBlob, expectedName = origName, expectedTime = origTime, expectedLook = origLook;
   const useWm = wmFrame !== "none";
   const job = (async () => {
     if (!origBmp && useWm) {
@@ -873,7 +882,7 @@ async function renderOut() {
       if (seq !== wmSeq || origBlob !== expectedBlob) { bmp?.close(); return; }
       origBmp = bmp;
     }
-    const activeBlob = useWm ? await stampWatermark(expectedBlob, expectedTime, wmFrame) : expectedBlob;
+    const activeBlob = useWm ? await stampWatermark(expectedBlob, expectedTime, wmFrame, expectedLook) : expectedBlob;
     if (seq !== wmSeq || origBlob !== expectedBlob) return;
     if (outUrl) URL.revokeObjectURL(outUrl);
     out = new File([activeBlob], expectedName, { type: activeBlob.type });
@@ -891,10 +900,11 @@ function saveWmPrefs() {
     localStorage.wmName = $("wmName").value.trim();
     localStorage.wmLoc = $("wmLoc").value.trim();
     localStorage.wmTime = $("wmTime").checked ? "1" : "0";
+    localStorage.wmLook = $("wmLook").checked ? "1" : "0";
   } catch { }
 }
 document.querySelectorAll("#frameBar button").forEach(b => b.onclick = () => { wmFrame = b.dataset.frame; sfx.click(); saveWmPrefs(); syncWmUI(false); renderOut(); });
-$("wmTime").onchange = () => { sfx.click(); saveWmPrefs(); renderOut(); };
+$("wmTime").onchange = $("wmLook").onchange = () => { sfx.click(); saveWmPrefs(); renderOut(); };
 for (const id of ["wmName", "wmLoc"]) $(id).oninput = () => { saveWmPrefs(); clearTimeout(wmDeb); wmDeb = setTimeout(renderOut, 150); };
 $("wmPin").onclick = () => {
   sfx.click();
@@ -979,7 +989,7 @@ async function reframe(blob, W, H, name = origName || "pixelr.jpg") { const im =
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
-function show(blob, name, item = null, at = -1) { wmSeq++; if (outUrl) URL.revokeObjectURL(outUrl); if (origBmp) { origBmp.close(); origBmp = null; } clearTimeout(reframeT); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+function show(blob, name, item = null, at = -1, look = item?.look || "") { wmSeq++; if (outUrl) URL.revokeObjectURL(outUrl); if (origBmp) { origBmp.close(); origBmp = null; } clearTimeout(reframeT); shown = { item, at }; origBlob = blob; origName = name; origLook = look; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = nativeApp || !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
   syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
@@ -1180,13 +1190,13 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
-  $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = true;
+  $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
   syncSfx(); setShape(0, false); syncSettingsUI(); refreshThumbs(true);
   toast("Settings reset to defaults.", 2200);

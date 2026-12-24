@@ -48,24 +48,24 @@ async function thumbOf(from, w, h) {
   _thumbCtx.drawImage(from, (s - w * k) / 2, (s - h * k) / 2, w * k, h * k);
   return (await new Promise(r => _thumbCv.toBlob(r, "image/jpeg", .78))).arrayBuffer();
 }
-async function keep(blob, name) { const video = blob.type.startsWith("video"); let thumb;
+async function keep(blob, name, look) { const video = blob.type.startsWith("video"); let thumb;
   if (video) { paint(); thumb = thumbOf(view, view.width, view.height); dirty = true; } else { const im = await createImageBitmap(blob); thumb = thumbOf(im, im.width, im.height); thumb.finally(() => im.close()); }
   // Store Blob directly (avoids copying multi-MB videos into JS ArrayBuffer RAM); backward-compatible with existing ArrayBuffers
-  const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb };
+  const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb, ...(look ? { look } : {}) };
   await galRun("readwrite", (m, d) => { m.put(item); d.put(blob, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
 /* every finished pix or video comes through here */
 let lastName = "", nth = 1;
 // open: true shows it, false leaves it on the gallery button, and without it videos, booth strips and edits show unless Auto-save is on
-async function finish(blob, name, open) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
+async function finish(blob, name, open, look = "") { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
   blob = await mended(blob); let item = null, card = null;
   // a pix is shown right away and stored behind it
-  if ((open ?? !autoSave) && !blob.type.startsWith("video")) { show(blob, name); card = shown; }
-  try { item = await keep(blob, name); } catch (e) { console.warn(e); }
+  if ((open ?? !autoSave) && !blob.type.startsWith("video")) { show(blob, name, null, -1, look); card = shown; }
+  try { item = await keep(blob, name, look); } catch (e) { console.warn(e); }
   if (card) { if (shown === card) { card.item = item; $("rDel").hidden = !item; } if (!autoSave && (shown !== card || item)) return; }
   if (open === false && item) { const b = $("galBtn"); b.classList.remove("got"); void b.offsetWidth; b.classList.add("got"); }
   if (autoSave) {
     const outBlob = (!blob.type.startsWith("video") && typeof wmFrame === "string" && wmFrame !== "none")
-      ? await stampWatermark(blob, item?.id || Date.now(), wmFrame).catch(() => blob)
+      ? await stampWatermark(blob, item?.id || Date.now(), wmFrame, look).catch(() => blob)
       : blob;
     const ok = await saveFile(new File([outBlob], name, { type: outBlob.type || blob.type }));
     toast(ok ? (item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.") : (item ? "Couldn't save to your phone. Kept in Pixelr gallery." : "Couldn't save this one. Check storage permissions."), 2400);
@@ -73,7 +73,7 @@ async function finish(blob, name, open) { if (name === lastName) name = name.rep
   }
   // nothing opened, so say where it went the first few times. One that couldn't be stored is always shown, or it would be lost
   if (open === false && item) { let n = 9; try { n = +localStorage.quietHints || 0; if (n < 3) localStorage.quietHints = n + 1; } catch { } if (n < 3) toast("Kept in Pixelr. Tap the gallery button to save or share it.", 2600); dirty = true; return; }
-  if (!card) show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
+  if (!card) show(blob, name, item, -1, look); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
 async function saveFile(f) {
   if (nativeApp) { try { return await nativeSave(f); } catch (e) { console.warn(e); return false; } }
   const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true;

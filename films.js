@@ -43,15 +43,15 @@ FX.push(
    Colour grades in the spirit of well-known films. dark, mid and light are the colours the picture is pulled towards at each
    brightness, by tone; keep protects warm things (skin, lamps) from that pull, and red makes true reds stand out. */
 const MOVIE = `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.+PR[6].w*u),b=S(p,14.*u),w=S(p,34.*u);float y=L(b),m=clamp((k.r-k.b)*2.2,0.,1.)*smoothstep(-.02,.08,k.r-k.g),r=clamp((k.r-max(k.g,k.b)*1.6)*4.,0.,1.);k+=(L(k)-y)*PR[6].y;
-  k=max(k*PR[0].rgb*PR[3].w,0.);float g=max(0.,k.g-max(k.r,k.b)),c=max(0.,k.b-max(k.r,k.g));k+=g*PR[7].x*vec3(.9,-.1,-.25)+c*PR[7].y*vec3(-.1,.6,-.1);
+  k=max(k*PR[0].rgb*PR[3].w,0.);float g=max(0.,k.g-max(k.r,k.b)),c=max(0.,k.b-max(k.r,k.g));k+=g*PR[7].x*vec3(.9,-.1,-.25)+c*PR[7].y*vec3(-.1,.6,-.1);k=mix(k,vec3(dot(max(k,0.),vec3(.5,.4,.1))),PR[7].z*(1.-r*PR[5].w));
   k=pow(clamp(k,0.,1.),vec3(PR[6].z));float a=PR[0].w;k=a>0.?mix(k,smoothstep(0.,1.,k),a):mix(k,.5+(k-.5)*.6,-a);k=clamp(mix(vec3(L(k)),k,PR[2].w),0.,1.);
   float l=L(k);
   vec3 t=l<.5?mix(PR[1].rgb,PR[2].rgb,smoothstep(0.,1.,l*2.)):mix(PR[2].rgb,PR[3].rgb,smoothstep(0.,1.,l*2.-1.));
   vec3 z=k;k=mix(k,t,PR[1].w*(1.-PR[6].x*m));k=mix(k,clamp(z*vec3(.94,.72,.70)+vec3(0.,.02,.02),0.,1.),r*PR[5].w);
   k=1.-(1.-clamp(k,0.,1.))*(1.-PR[5].rgb*PR[4].z*(smoothstep(.45,1.,y)*.6+smoothstep(.4,1.,L(w))*.4));k=mix(k,PR[2].rgb*.55+.12,PR[4].w*(1.-l));
   k+=(vn(p/u*1.5+fract(T*.37)*50.)-.5)*PR[4].x*(.6+1.6*l*(1.-l));${VIG("PR[4].y")}return k;}`;
-const movie = (id, name, o) => { const { wb = [1, 1, 1], con = .3, dark, mid, light, tone = .4, sat = 1, gain = 1, grain = .05, vig = .35, bloom = .15, fade = 0, glow = [1, .9, .8], red = 0, keep = .4, crisp = 0, gam = 1, soft = 0, green = 0, blue = 0 } = o;
-  return { id: "mv_" + id, name, cat: "Movies", code: MOVIE, p: [...wb, con, ...dark, tone, ...mid, sat, ...light, gain, grain, vig, bloom, fade, ...glow, red, keep, crisp, gam, soft, green, blue, 0, 0] }; };
+const movie = (id, name, o) => { const { wb = [1, 1, 1], con = .3, dark, mid, light, tone = .4, sat = 1, gain = 1, grain = .05, vig = .35, bloom = .15, fade = 0, glow = [1, .9, .8], red = 0, keep = .4, crisp = 0, gam = 1, soft = 0, green = 0, blue = 0, mono = 0 } = o;
+  return { id: "mv_" + id, name, cat: "Movies", code: MOVIE, p: [...wb, con, ...dark, tone, ...mid, sat, ...light, gain, grain, vig, bloom, fade, ...glow, red, keep, crisp, gam, soft, green, blue, mono, 0] }; };
 FX.push(
   // sodium-orange dust storm
   movie("br2049", "Blade Runner 2049", { wb: [1.12, .96, .74], con: .2, dark: [.10, .035, .01], mid: [.80, .37, .06], light: [1, .80, .38], tone: .74, sat: .8, gain: 1.05, bloom: .3, glow: [1, .55, .15], fade: .12, keep: 0, vig: .3 }),
@@ -93,6 +93,28 @@ FX.push(
   movie("hero", "Hero", { wb: [1.08, .97, .92], con: .5, dark: [.05, .0, .005], mid: [.68, .14, .08], light: [1, .87, .70], tone: .42, sat: 1.2, bloom: .15, glow: [1, .6, .4], keep: .25, red: .9, green: 1.1, vig: .35, grain: .025 }),
   // underwater teal with amber lamps
   movie("shapeofwater", "The Shape of Water", { wb: [.94, 1.05, .95], con: .4, dark: [.0, .05, .05], mid: [.12, .43, .37], light: [.92, .95, .68], tone: .56, sat: .95, bloom: .3, glow: [.8, 1, .7], keep: .6, blue: .9, fade: .05, vig: .55, grain: .05 }),
+  // charcoal rain and rust-coloured lamps
+  movie("batman", "The Batman", { wb: [1.06, .98, .90], con: .75, dark: [.012, .012, .016], mid: [.36, .20, .13], light: [1, .66, .34], tone: .58, sat: .85, gain: .9, bloom: .28, glow: [1, .45, .15], keep: .35, red: .45, soft: .5, vig: .85, grain: .08 }),
+  // cyan streets, hot magenta, acid yellow
+  movie("cyberpunk", "Cyberpunk 2077", { wb: [1, .98, 1.05], con: .5, dark: [.02, .07, .17], mid: [.62, .16, .54], light: [1, .96, .36], tone: .52, sat: 1.35, bloom: .4, glow: [.2, .95, 1], keep: .2, blue: .7, crisp: .35, vig: .4, grain: .025 }),
+  // scorched sand under a cobalt sky
+  movie("madmax", "Mad Max: Fury Road", { wb: [1.05, .98, .98], con: .5, dark: [.03, .05, .12], mid: [.72, .40, .15], light: [1, .86, .56], tone: .12, sat: 1.55, gain: 1.02, bloom: .12, glow: [1, .65, .25], keep: .7, green: 1, blue: .55, crisp: .45, vig: .35, grain: .04 }),
+  // pale ochre haze
+  movie("dune", "Dune: Arrakis", { wb: [1.06, 1, .86], con: .12, dark: [.10, .075, .055], mid: [.60, .47, .31], light: [1, .91, .73], tone: .56, sat: .72, gain: 1.05, bloom: .3, glow: [1, .85, .6], fade: .14, keep: .15, green: .8, vig: .22, grain: .035 }),
+  // black sun: stark infrared black and white
+  movie("giediprime", "Dune: Giedi Prime", { wb: [1.12, .85, .6], con: .8, dark: [.0, .0, .0], mid: [.47, .47, .48], light: [1, 1, 1], tone: .5, mono: 1, gain: .98, bloom: .2, glow: [1, 1, 1], keep: 0, crisp: .3, vig: .45, grain: .05 }),
+  // ink black and white, and one red
+  movie("sincity", "Sin City", { con: 1, dark: [.0, .0, .0], mid: [.42, .42, .43], light: [1, 1, 1], tone: .6, mono: 1, sat: 1.35, bloom: .05, glow: [1, 1, 1], keep: 0, red: 1, crisp: .75, vig: .6, grain: .05 }),
+  // velvet black, ruby and sapphire
+  movie("johnwick", "John Wick 4", { wb: [1.03, .95, 1.06], con: .75, dark: [.01, .012, .07], mid: [.50, .10, .20], light: [1, .74, .56], tone: .44, sat: 1.3, gain: .97, bloom: .32, glow: [1, .25, .3], keep: .4, red: .6, blue: .2, crisp: .3, vig: .65, grain: .025 }),
+  // endless milky daylight
+  movie("midsommar", "Midsommar", { wb: [1.02, 1.01, .98], con: -.18, dark: [.24, .27, .25], mid: [.74, .75, .66], light: [1, 1, .96], tone: .30, sat: 1.12, gain: 1.16, gam: .82, bloom: .3, glow: [1, 1, .92], keep: .5, blue: .3, vig: 0, grain: .015 }),
+  // midnight indigo, laser red
+  movie("akira", "Akira", { wb: [.98, .95, 1.10], con: .55, dark: [.02, .02, .15], mid: [.20, .24, .56], light: [1, .72, .62], tone: .52, sat: 1.35, bloom: .45, glow: [1, .12, .15], keep: .45, red: .95, blue: .3, vig: .45, grain: .05 }),
+  // copper skin, deep blacks
+  movie("oppenheimer", "Oppenheimer", { wb: [1.06, .99, .90], con: .5, dark: [.02, .018, .02], mid: [.52, .36, .25], light: [1, .91, .77], tone: .36, sat: .92, bloom: .14, glow: [1, .7, .4], keep: .5, green: .5, crisp: .3, vig: .4, grain: .055 }),
+  // purple dusk with a soft glow
+  movie("euphoria", "Euphoria", { wb: [1.03, .94, 1.10], con: .25, dark: [.07, .025, .19], mid: [.45, .26, .62], light: [1, .81, .76], tone: .50, sat: 1.18, bloom: .55, glow: [.95, .55, 1], fade: .10, keep: .35, soft: 1.1, vig: .4, grain: .06 }),
 );
 
 /* ---------- digicams ---------- */
