@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open; }
+function anyDialogOpen() { return $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -54,6 +54,14 @@ const ICONS = {
   mute: "...#...../..##...../####.#.#./####..#../####..#../####.#.#./..##...../...#...../.........",
   star: "....#..../....#..../.#######./..#####../...###.../..##.##../.##...##./.#.....#./.........",
   dice: "#########/#.......#/#.##....#/#.##....#/#...#...#/#....##.#/#....##.#/#.......#/#########",
+  back: ".....##/....##./...##../..##.../.##..../##...../.##..../..##.../...##../....##./.....##",
+  heart: "........./.##...##./####.####/#########/#########/.#######./..#####../...###.../....#....",
+  heartOff: "........./.##...##./#..#.#..#/#...#...#/#.......#/.#.....#./..#...#../...#.#.../....#....",
+  info: "..#####../.#.....#./#...#...#/#.......#/#...#...#/#...#...#/#...#...#/.#.....#./..#####..",
+  share: "....#####/......###/.....#.##/##..#...#/#..#....#/#.#......./#.......#/#.......#/#########",
+  edit: "......##./.....####/....####./...####../..####.../.####..../####...../###....../#........",
+  trash: "...###.../#########/........./.#######./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#######.",
+  more: "###/###/.../.../###/###/.../.../###/###",
   search: "..###..../.#...#.../#.....#../#.....#../#.....#../.#...#.../..####.../......##./.......##",
   gear: "...###.../.#..#..#./..#####../.##...##./###...###/.##...##./..#####../.#..#..#./...###..."
 };
@@ -421,7 +429,11 @@ function go(screen) { st.screen = screen; body.dataset.screen = screen; if (scre
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
 function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); syncRawCam(); }
-function leave() { if (!rec) openCamera(); }
+function leave() { if (rec) return; giveLook(); openCamera(); }
+// editing a finished pix starts without a filter; going back to the camera brings its own look back
+let heldLook = null;
+function keepLook() { heldLook ??= { fx: st.fx, adj: st.adj, strength: st.strength, saved: st.saved, aspect: st.aspect }; choose(FX[0]); setShape(0, false); }
+function giveLook() { const h = heldLook; heldLook = null; if (!h) return; choose(h.fx); st.adj = h.adj; st.strength = h.strength; st.saved = h.saved; setShape(h.aspect, false); }
 $("back").onclick = leave;
 
 /* ---------- camera ---------- */
@@ -1009,7 +1021,7 @@ function show(blob, name, item = null, at = -1, look = item?.look || "") { wmSeq
   $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { $("saveHint").textContent = hint; if (wmPending) await wmPending; if (!video && kind && !ready2[kind] && out) ready2[kind] = await reframe(out, 1080, kind === "story" ? 1920 : 1350, origName).catch(() => null); share((!video && ready2[kind]) || out); }; return b; }));
   $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); syncVolumeShutter(); }
 $("rBack").onclick = () => $("result").close();
-$("result").onclose = () => { wmSeq++; wmPending = null; if (typeof cancelGalOpen === "function") cancelGalOpen(); clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; syncVolumeShutter(); if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
+$("result").onclose = () => { wmSeq++; wmPending = null; clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; syncVolumeShutter(); if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";
@@ -1037,6 +1049,7 @@ window.__pixelrBack = () => {
   if ($("settings").open) { $("settings").close(); return true; }
   if ($("texbox").open) { $("texbox").close(); return true; }
   if ($("result").open) { $("result").close(); return true; }
+  if ($("viewer").open) { if (!$("vSheet").hidden) vSheet(null); else $("viewer").close(); return true; }
   if ($("gal").open) { $("gal").close(); return true; }
   if (!$("camMenu").hidden) { setMenu(false); return true; }
   if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); return true; }
@@ -1239,6 +1252,7 @@ const CHANGELOG = [
     build: 23,
     label: "v1.0.23",
     items: [
+      ["A real photo viewer:", "Pix in your gallery now open full screen. Pinch or double-tap to zoom, swipe between them, and use Share, Edit, Delete and More along the bottom. Tap the heart to keep favorites together."],
       ["Natural film grain:", "Grain and noise no longer slide toward the corner in videos and the live view. They now flicker in place, like real film."]
     ]
   },

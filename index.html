@@ -84,12 +84,19 @@
   </div>
 </section>
 <dialog id="gal" aria-labelledby="galTitle">
-  <header><button class="slot" id="galClose" data-i="close" aria-label="Close"></button><h2 id="galTitle">Your pix</h2><button class="slot text" id="galSelect">Select</button></header>
-  <label id="autoRow"><span>Auto-save to phone</span><input type="checkbox" role="switch" id="autoSave"></label>
+  <header><button class="slot" id="galClose" data-i="close" aria-label="Close"></button><h2 id="galTitle">Your pix</h2><button class="slot" id="galFav" data-i="heart" aria-label="Show favorites only" aria-pressed="false" hidden></button><button class="slot text" id="galSelect">Select</button></header>
+  <label id="autoRow" hidden><span>Auto-save to phone</span><input type="checkbox" role="switch" id="autoSave"></label>
   <p id="galNote" role="status"></p>
   <div id="galGrid"></div>
   <p id="galEmpty" hidden>Nothing here yet. Everything you snap or record will show up here.</p>
   <div id="galActs" class="row" hidden><button class="big go" id="galSave">Save</button><button class="big go" id="galShare">Share</button><button class="big" id="galDel">Delete</button></div>
+</dialog>
+<dialog id="viewer" aria-label="Your pix">
+  <div id="vStage"><div id="vPic"></div></div>
+  <header><button id="vBack" data-i="back" aria-label="Back to your pix"></button><span id="vCount"></span><button id="vFav" data-i="heart" aria-label="Add to favorites" aria-pressed="false"></button><button id="vInfo" data-i="info" aria-label="Details" aria-expanded="false"></button></header>
+  <p id="vNote" role="status"></p>
+  <div id="vSheet" hidden></div>
+  <footer><button id="vShare" data-i="share"><span class="m-ico"></span>Share</button><button id="vEdit" data-i="edit"><span class="m-ico"></span>Edit</button><button id="vDel" data-i="trash" aria-expanded="false"><span class="m-ico"></span>Delete</button><button id="vMore" data-i="more" aria-expanded="false"><span class="m-ico"></span>More</button></footer>
 </dialog>
 <dialog id="result" aria-label="Your pix">
   <div id="shot"></div>
@@ -192,7 +199,7 @@
     </section>
     <section class="set-group">
       <h3>Storage &amp; Prints</h3>
-      <label class="set-row" id="setAutoRow"><span>Auto-save to phone</span><input type="checkbox" role="switch" class="sw" id="setAutoSave"></label>
+      <label class="set-row" id="setAutoRow"><span>Auto-save to phone <small id="setAutoNote"></small></span><input type="checkbox" role="switch" class="sw" id="setAutoSave"></label>
       <div class="set-stack">
         <span class="set-lbl">Default print frame</span>
         <div class="seg" id="setFrame" role="group" aria-label="Default print frame">
@@ -231,6 +238,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="extras.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="camera.js"></script>
 </body>
 </html>

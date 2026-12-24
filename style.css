@@ -2146,3 +2146,168 @@ body:not([data-screen="camera"]) #brand,
 [data-mode="pro"] #shotChip {
   top: calc(max(10px, env(safe-area-inset-top)) + 104px);
 }
+
+/* ---------- one pix, full screen ---------- */
+#viewer {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: #000;
+  color: var(--ink);
+}
+#viewer[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+#viewer header,
+#viewer footer {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  background: #000;
+  transition: opacity 160ms var(--ease);
+}
+#viewer header {
+  grid-area: 1 / 1;
+  padding: max(8px, env(safe-area-inset-top)) 8px 8px;
+}
+#viewer footer {
+  grid-area: 3 / 1;
+  padding: 8px 8px max(12px, env(safe-area-inset-bottom));
+}
+#viewer :is(header, footer) button {
+  background: none;
+  display: grid;
+  place-items: center;
+}
+#viewer header button {
+  width: 48px;
+  height: 48px;
+}
+#viewer header svg {
+  width: 22px;
+  height: 22px;
+}
+#vCount {
+  flex: 1;
+  padding-left: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#viewer footer button {
+  flex: 1;
+  min-height: 56px;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+#viewer footer svg {
+  width: 20px;
+  height: 20px;
+}
+#viewer footer #vMore svg {
+  width: auto;
+}
+#viewer :is(header, footer) button:active,
+#viewer button[aria-expanded="true"] {
+  color: var(--amber);
+}
+#vFav[aria-pressed="true"],
+#galGrid i.fav {
+  color: var(--red-lit);
+}
+/* the picture has the whole screen behind the bars, so zooming in can fill it */
+#vStage {
+  grid-area: 2 / 1;
+  min-height: 0;
+  touch-action: none;
+  position: relative;
+}
+#vPic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#vPic.ease {
+  transition: transform 200ms var(--ease), opacity 200ms var(--ease);
+}
+#vPic :is(img, video) {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  display: block;
+}
+#viewer.bare :is(header, footer),
+#viewer.zoomed.bare :is(header, footer) {
+  opacity: 0;
+  pointer-events: none;
+}
+#vNote {
+  grid-area: 2 / 1;
+  align-self: end;
+  justify-self: center;
+  z-index: 2;
+  margin: 0 16px 12px;
+  padding: 8px 14px;
+  border-radius: 2px;
+  background: rgba(15, 19, 24, 0.94);
+  text-align: center;
+}
+#vNote:empty,
+#galNote:empty {
+  display: none;
+}
+#vSheet {
+  grid-area: 2 / 1;
+  align-self: end;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 16px;
+  background: var(--chassis);
+  box-shadow: inset 0 var(--b) var(--chassis-lit);
+  animation: popIn 160ms var(--ease);
+}
+#vSheet p {
+  margin: 0;
+  text-align: center;
+}
+#vSheet dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0;
+}
+#vSheet dt {
+  color: var(--ink-dim);
+}
+#vSheet dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#vSheet .danger {
+  background: var(--red-shade);
+  color: #fff;
+}
+#galGrid i.fav {
+  left: auto;
+  right: 8px;
+}
+#galFav[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.picking #galGrid i.fav {
+  display: none;
+}
