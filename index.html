@@ -46,6 +46,8 @@
   <button class="slot text" id="tex" hidden>Textures</button>
   <div id="count" aria-live="assertive"></div>
   <div id="rectime" hidden></div>
+  <div id="peekBadge" aria-hidden="true" hidden>ORIGINAL</div>
+  <div id="horizon" aria-hidden="true" hidden><span></span></div>
   <div id="nocam" hidden><img src="pixelr-192.png" alt=""><p id="nocamText" role="status"></p><button class="big go" id="openCam">Try again</button><button class="big" id="openFile">Open a pix or video</button></div>
   <div id="toast" role="status"></div>
 </main>
@@ -125,6 +127,7 @@
       <label class="set-row"><span>Camera sounds</span><input type="checkbox" role="switch" class="sw" id="setSfx"></label>
       <label class="set-row"><span>Haptic feedback</span><input type="checkbox" role="switch" class="sw" id="setHaptics"></label>
       <label class="set-row"><span>Mirror front selfies</span><input type="checkbox" role="switch" class="sw" id="setMirror"></label>
+      <label class="set-row"><span>Horizon level</span><input type="checkbox" role="switch" class="sw" id="setLevel"></label>
       <div class="set-stack">
         <span class="set-lbl">Photo quality</span>
         <div class="seg" id="setQuality" role="group" aria-label="Photo quality">
@@ -162,7 +165,10 @@
         <button type="button" class="big" id="updCheck">Check updates</button>
         <button type="button" class="big go" id="updGet" hidden>Download APK</button>
       </div>
-      <button type="button" class="big plain" id="updReleases">Open Releases page</button>
+      <div class="row">
+        <button type="button" class="big plain" id="updReleases">Releases page</button>
+        <button type="button" class="big plain" id="setWhatsNew">What's new</button>
+      </div>
     </section>
     <div class="set-foot">
       <button type="button" class="big plain" id="setReset">Reset all settings</button>

@@ -37,8 +37,8 @@ const fingers = new Map(); let g = null, lastTap = { at: 0, x: 0, y: 0 }, focusL
 const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
 function syncExpFill() { const pct = Math.max(0, Math.min(100, ((st.meter - 0.45) / (1.85 - 0.45)) * 100)); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
 stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], meter0: st.meter, hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; dirty = true; } }, 420) };
-  else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
+  if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], meter0: st.meter, hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; $("peekBadge").hidden = false; sfx.vibe("tick"); dirty = true; } }, 420) };
+  else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; $("peekBadge").hidden = true; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
 addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (g.pinch && fingers.size === 2) return pinch(); if (g.pinch) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
   if (Math.hypot(dx, dy) > 12 && !st.peek) {
@@ -55,7 +55,7 @@ addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) retu
     }
     if (st.screen !== "camera" && st.zoom > 1 && !g.pinch) { g.used = true; const r = view.getBoundingClientRect(), k = 2 / (digital() - 1); st.pan = [g.pan[0] - dx / r.width * k, g.pan[1] - dy / r.height * k].map(v => Math.max(-1, Math.min(1, v))); dirty = true; }
   } });
-function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) return; const q = g; g = null; clearTimeout(q.hold); if (st.peek) { st.peek = false; dirty = true; }
+function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) return; const q = g; g = null; clearTimeout(q.hold); if (st.peek) { st.peek = false; $("peekBadge").hidden = true; dirty = true; }
   if (q.expDrag) { const box = $("focus"); box.classList.remove("exp-drag", "on"); void box.offsetWidth; box.classList.add("on"); return; }
   if (q.used || e.type !== "pointerup") return;
   const dx = e.clientX - q.x, dy = e.clientY - q.y;
@@ -109,7 +109,7 @@ try { st.grid = +localStorage.grid % GRIDS.length || 0; } catch { } markGrid();
 /* ---------- adjust panel; in Pro mode the camera's own controls come first ---------- */
 let pro = {}, proFrom = {}, knob = "bright";
 const signed = v => (v > 50 ? "+" : "") + Math.round(v - 50), plain = v => String(Math.round(v));
-const SOFTWARE = [["size", "Size", signed], ["bright", "Brightness", signed], ["contrast", "Contrast", signed], ["highs", "Highlights", signed], ["shadows", "Shadows", signed], ["temp", "Warmth", signed], ["tint", "Tint", signed], ["color", "Color", signed], ["sharp", "Sharpness", plain], ["fade", "Fade", plain], ["grain", "Grain", plain], ["vignette", "Vignette", plain]];
+const SOFTWARE = [["strength", "Strength", v => Math.round(v) + "%"], ["size", "Size", signed], ["bright", "Brightness", signed], ["contrast", "Contrast", signed], ["highs", "Highlights", signed], ["shadows", "Shadows", signed], ["temp", "Warmth", signed], ["tint", "Tint", signed], ["color", "Color", signed], ["sharp", "Sharpness", plain], ["fade", "Fade", plain], ["grain", "Grain", plain], ["vignette", "Vignette", plain]];
 const HARDWARE = [
   ["iso", "ISO", v => Math.round(v), true, { exposureMode: "manual" }, "exposureMode"], ["exposureTime", "Shutter", v => v < 5000 ? `1/${Math.max(1, Math.round(10000 / v))} s` : (v / 10000).toFixed(1) + " s", true, { exposureMode: "manual" }, "exposureMode"],
   ["focusDistance", "Focus", v => v < 1 ? `${Math.round(v * 100)} cm` : v > 50 ? "Far" : v.toFixed(1) + " m", true, { focusMode: "manual" }, "focusMode"], ["colorTemperature", "White balance", v => Math.round(v) + " K", false, { whiteBalanceMode: "manual" }, "whiteBalanceMode"], ["exposureCompensation", "Exposure", v => (v > 0 ? "+" : "") + v.toFixed(1) + " EV", false, {}, null],
@@ -117,18 +117,18 @@ const HARDWARE = [
 const hwKnobs = () => st.screen === "camera" ? HARDWARE.filter(([k, , , , , mode]) => range(k) && (!mode || has(mode, "manual"))) : [];
 const logs = k => range(k).min > 0 && HARDWARE.find(h => h[0] === k)[3];
 const toVal = (k, t) => { const { min, max } = range(k); t /= 100; return logs(k) ? min * (max / min) ** t : min + (max - min) * t; }, toPos = (k, v) => { const { min, max } = range(k); v = Math.min(max, Math.max(min, v)); return 100 * (logs(k) ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min)); };
-function buildKnobs() { const list = [...(st.mode === "pro" ? hwKnobs() : []), ...SOFTWARE.filter(([k]) => k !== "size" || st.fx.cols)]; if (!list.some(k => k[0] === knob)) knob = list.find(k => k[0] === "bright") && st.mode !== "pro" ? "bright" : list[0][0];
+function buildKnobs() { const list = [...(st.mode === "pro" ? hwKnobs() : []), ...SOFTWARE.filter(([k]) => (k !== "size" || st.fx.cols) && (k !== "strength" || st.fx !== FX[0]))]; if (!list.some(k => k[0] === knob)) knob = list.find(k => k[0] === "strength") && st.mode !== "pro" ? "strength" : list.find(k => k[0] === "bright") && st.mode !== "pro" ? "bright" : list[0][0];
   $("knobs").replaceChildren(...list.map(([k, n]) => { const b = document.createElement("button"); b.dataset.k = k; b.textContent = n; b.onclick = () => { sfx.tick(true); knob = k; syncKnob(); b.scrollIntoView({ inline: "center", block: "nearest" }); }; return b; })); syncKnob(); }
 function syncKnob() { const h = hwKnobs().find(k => k[0] === knob), s = SOFTWARE.find(k => k[0] === knob); let pos, text, auto = false;
-  if (h) { const now = proFrom[knob]; auto = pro[knob] === undefined; const v = pro[knob] ?? now ?? toVal(knob, 50); pos = toPos(knob, v); text = auto ? "Auto" : h[2](v); } else { pos = knob === "size" ? st.sizes[st.fx.id] ?? 50 : st.adj[knob]; text = s[2](pos); }
+  if (h) { const now = proFrom[knob]; auto = pro[knob] === undefined; const v = pro[knob] ?? now ?? toVal(knob, 50); pos = toPos(knob, v); text = auto ? "Auto" : h[2](v); } else { pos = knob === "strength" ? st.strength : knob === "size" ? st.sizes[st.fx.id] ?? 50 : st.adj[knob]; text = s[2](pos); }
   $("dial").value = pos; $("dial").style.setProperty("--pct", pos + "%"); $("dial").step = h ? .5 : 1; $("dial").setAttribute("aria-label", (h || s)[1]); $("dial").setAttribute("aria-valuetext", text); $("dialVal").textContent = text; $("aReset").textContent = h ? "Auto" : "Reset"; $("aReset").disabled = h ? auto : false;
-  for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "size" ? (st.sizes[st.fx.id] ?? 50) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
+  for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "strength" ? st.strength !== 100 : k === "size" ? (st.sizes[st.fx.id] ?? 50) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
   $("proNote").hidden = !(st.mode === "pro" && st.screen === "camera" && !hwKnobs().length); }
 $("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[0] === knob); sfx.dial(v); if (h) { pro[knob] = toVal(knob, v); if (knob === "zoom") { pro.zoom = Math.max(hw.unit, pro.zoom); if (onWide) { onWide = false; st.zoom = 1; } } const o = { ...h[4], [knob]: pro[knob] };
     if (h[5] === "exposureMode") for (const k of ["iso", "exposureTime"]) if (range(k)) { const s = pro[k] ?? proFrom[k]; if (s) o[k] = s; } if (h[5] === "focusMode") { clearTimeout(focusT); o.pointsOfInterest = undefined; } camSet(o); }
-  else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
+  else if (knob === "strength") st.strength = v; else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
 $("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? (onWide ? range("zoom").min : hw.unit) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); camSet(o); }
-  else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
+  else if (knob === "strength") st.strength = 100; else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
 function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
 $("adjust").onclick = () => { sfx.click(); showAdj($("adjbox").hidden); }; $("aDone").onclick = () => { sfx.click(); showAdj(false); refreshThumbs(); };
 function resetProHw() {
@@ -139,7 +139,33 @@ function resetProHw() {
   if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min);
   camPush();
 }
-$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
+$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = 100; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
+
+/* accelerometer-powered pixel horizon level (no Euler gimbal lock when held upright) */
+let horOn = false, horAng = 0;
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null || g.y == null) return;
+  const oa = screen.orientation?.angle || 0;
+  let ax = g.x, ay = g.y;
+  if (oa === 90) { [ax, ay] = [-g.y, g.x]; }
+  else if (oa === 270) { [ax, ay] = [g.y, -g.x]; }
+  else if (oa === 180) { ax = -g.x; ay = -g.y; }
+  if (Math.hypot(ax, ay) < 2.2) return; // flat on table: hold angle
+  let tilt = Math.atan2(ax, ay) * (180 / Math.PI);
+  tilt = Math.max(-45, Math.min(45, tilt));
+  horAng += (tilt - horAng) * 0.22;
+  const el = $("horizon");
+  el.firstChild.style.transform = `rotate(${horAng.toFixed(1)}deg)`;
+  el.classList.toggle("level", Math.abs(horAng) <= 1.5);
+}
+function syncHorizon(allow = true) {
+  const show = allow && st.horizon && st.screen === "camera";
+  $("horizon").hidden = !show;
+  if (show && !horOn) { addEventListener("devicemotion", onMotion); horOn = true; }
+  else if (!show && horOn) { removeEventListener("devicemotion", onMotion); horOn = false; }
+}
+syncHorizon();
 
 /* live brightness graph for Pro mode */
 function histogram(v) { const c = $("histo"), x = c.getContext("2d"), n = new Uint16Array(64); for (const a of v) n[Math.min(63, a / 4 | 0)]++; const m = Math.max(12, [...n].sort((a, b) => b - a)[2]); x.clearRect(0, 0, 128, 48); x.fillStyle = "#fff"; n.forEach((a, i) => { const h = Math.min(46, a / m * 44); x.fillRect(i * 2, 48 - h, 2, h); }); if (n[63] > 90) { x.fillStyle = "#ff6a55"; x.fillRect(122, 0, 6, 6); } if (n[0] > 90) { x.fillStyle = "#6fb7ff"; x.fillRect(0, 0, 6, 6); } }

@@ -675,6 +675,61 @@ body.recording :is(#favBtn, #rndBtn) {
   box-shadow: none;
   animation: none;
 }
+#peekBadge {
+  position: absolute;
+  top: max(14px, calc(env(safe-area-inset-top) + 4px));
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 19, 24, 0.92);
+  color: var(--amber);
+  font-family: var(--font-px);
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  padding: 5px 12px;
+  border-radius: 2px;
+  box-shadow:
+    inset 1px 1px var(--amber-lit),
+    inset -1px -1px var(--amber-shade),
+    0 4px 14px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 4;
+  animation: popIn 120ms var(--ease);
+}
+#horizon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 112px;
+  height: 2px;
+  margin: -1px 0 0 -56px;
+  pointer-events: none;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+#horizon::before,
+#horizon::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 8px;
+  background: rgba(238, 242, 246, 0.45);
+}
+#horizon::before { left: 0; }
+#horizon::after { right: 0; }
+#horizon span {
+  width: 84px;
+  height: 2px;
+  background: var(--amber);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  transition: background-color 120ms var(--ease);
+  will-change: transform;
+}
+#horizon.level span {
+  background: var(--grass-lit);
+  height: 3px;
+}
 body:has(#nocam:not([hidden])) #stageBar {
   display: none;
 }

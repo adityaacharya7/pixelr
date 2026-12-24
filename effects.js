@@ -5,7 +5,7 @@
 const GLSL_HEAD = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;
 uniform sampler2D src,chars;uniform sampler2DArray blocks,emoji;uniform sampler3D blockLut,emojiLut;
-uniform vec4 PR[8];uniform vec2 R,C;uniform vec3 D;uniform float T,F,X;out vec4 outc;
+uniform vec4 PR[8];uniform vec2 R,C;uniform vec3 D;uniform float T,F,X,M;out vec4 outc;
 float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 S(vec2 p,float w){return textureLod(src,p/R,log2(max(w,1.))).rgb;}
 vec3 K(vec2 m){vec3 a=S(m,C.x*.7);return clamp(a+(a-S(m,C.x*3.))*.4,0.,1.);}
@@ -232,7 +232,7 @@ c=mix(c,c*.72+.17,a3.y);c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*6
   link(fs) { const gl = this.gl, p = gl.createProgram(); gl.attachShader(p, this.vs); gl.attachShader(p, this.shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
     gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i)); return { p, u }; }
-  prog(fx) { return this.progs[fx.code] ??= this.link(GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;outc=vec4(clamp(fx(p),0.,1.),1);}"); }
+  prog(fx) { return this.progs[fx.code] ??= this.link(GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);if(M<.999)c=mix(S(p,1.),c,M);outc=vec4(c,1);}"); }
   tex(t, min, mag) { const gl = this.gl, x = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(t, x);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mag);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (t !== gl.TEXTURE_2D || w !== gl.TEXTURE_WRAP_R) gl.texParameteri(t, w, gl.CLAMP_TO_EDGE); return x; }
@@ -309,13 +309,13 @@ c=mix(c,c*.72+.17,a3.y);c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*6
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, ...o.crop); gl.uniform2f(u.lev, ...o.lev); gl.uniform3f(u.adj, ...o.adj); gl.uniform4f(u.a2, ...o.a2); gl.uniform4f(u.a3, ...o.a3); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.generateMipmap(gl.TEXTURE_2D);
-    const now = new Date(), run = (P, c, ch, flip, fx) => { gl.useProgram(P.p); const u = P.u; if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p)); gl.uniform2f(u.R, W, H); gl.uniform2f(u.C, c, ch); gl.uniform3f(u.D, now.getDate(), now.getMonth() + 1, now.getFullYear() % 100); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, flip); if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
+    const now = new Date(), run = (P, c, ch, flip, fx, mixAmt = 1) => { gl.useProgram(P.p); const u = P.u; if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p)); gl.uniform2f(u.R, W, H); gl.uniform2f(u.C, c, ch); gl.uniform3f(u.D, now.getDate(), now.getMonth() + 1, now.getFullYear() % 100); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, flip); if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0); if (u.M) gl.uniform1f(u.M, mixAmt); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look, o.mix ?? 1); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
     [[gl.TEXTURE_2D, letters], [gl.TEXTURE_2D_ARRAY, this.blocks], [gl.TEXTURE_2D_ARRAY, this.emoji], [gl.TEXTURE_3D, this.blockLut], [gl.TEXTURE_3D, this.emojiLut]].forEach(([t, x], i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(t, x); });
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
     if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
-    gl.viewport(0, 0, W, H); run(P, c, ch, dst ? 0 : 1, o.fx);
+    gl.viewport(0, 0, W, H); run(P, c, ch, dst ? 0 : 1, o.fx, o.mix ?? 1);
     if (dst) { const d = new Uint8ClampedArray(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d); return new ImageData(d, W, H); }
   }
 }

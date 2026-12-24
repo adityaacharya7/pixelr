@@ -4,9 +4,10 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, photoMax: 2400, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, strength: 100, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, horizon: false, photoMax: 2400, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
 try {
   st.mirror = localStorage.mirror !== "0";
+  st.horizon = localStorage.horizon === "1";
   const pm = +localStorage.photoMax; if ([1280, 1600, 2400].includes(pm)) st.photoMax = pm;
   if (localStorage.defaultFacing === "environment") st.facing = "environment";
 } catch { }
@@ -57,7 +58,7 @@ const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; retu
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = (st.sizes[fx.id] ?? 50) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
-  return eng.render({ fx, look: fx.look, cols: colsFor(fx), long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
+  return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
 let last = 0, slow = 0, camSuspended = false;
 // send a frame to the graphics chip only when there is a new one
@@ -79,7 +80,7 @@ function tick(now) { requestAnimationFrame(tick); const gap = now - last, busy =
   try { 
     feed(); if (st.fx !== FX[0] || st.mode === "pro") { if (st.screen === "image" ? levFresh : frames % 6 === 0 || levFresh) levels(); } frames++; paint(); fit(); dirty = false; thumbs(); if (rec) recTick(); } catch (e) { console.error(e); } }
 function fit() { const r = $("stage").getBoundingClientRect(), a = view.width / view.height; let w = r.width, h = w / a; if (h > r.height) { h = r.height; w = h * a; } const W = Math.round(w) + "px", H = Math.round(h) + "px"; if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; } drawGrid(); }
-addEventListener("resize", () => dirty = true);
+addEventListener("resize", () => { dirty = true; centerActiveInBar(false); });
 
 /* ---------- effect picker ---------- */
 let queue = [];
@@ -87,7 +88,12 @@ function thumbs() { const b = queue.shift(); if (!b || !b.isConnected || !b.data
   const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0; const cols = fx.snap === "block" ? 15 : fx.snap === "text" ? 18 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .32)) : 100, own = fx.adj && adjust({ ...S0, ...fx.adj });
   const im = paint({ fx, thumb: true, fixed: null, long: 132, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] }); if (!im) return;
   const c = b.firstChild; c.width = im.width; c.height = im.height; c.getContext("2d").putImageData(im, 0, 0); }
-function refreshThumbs() { queue = [...$("bar").children].filter(b => b.dataset?.fx); dirty = true; }
+function refreshThumbs() {
+  const bar = $("bar"), mid = bar.scrollLeft + bar.clientWidth / 2;
+  queue = [...bar.children].filter(b => b.dataset?.fx)
+    .sort((a, b) => Math.abs((a.offsetLeft + a.offsetWidth / 2) - mid) - Math.abs((b.offsetLeft + b.offsetWidth / 2) - mid));
+  dirty = true;
+}
 // Favorites & last-session restore
 let favs = [];
 try { favs = JSON.parse(localStorage.favs || "[]").filter(id => ALL.some(f => f.id === id)); } catch { }
@@ -126,6 +132,14 @@ $("rndBtn").onclick = () => {
 };
 // Original comes first in every group (except Favs)
 const looksIn = cat => cat === "Favs" ? ALL.filter(f => favs.includes(f.id)) : [FX[0], ...ALL.filter(f => f.cat === cat && f !== FX[0])];
+const catScroll = {};
+function centerActiveInBar(smooth = false) {
+  const bar = $("bar"), active = [...bar.children].find(b => b.dataset?.fx === st.fx.id);
+  if (!active) { bar.scrollLeft = catScroll[st.cat] || 0; return; }
+  const left = Math.max(0, active.offsetLeft + active.offsetWidth / 2 - bar.clientWidth / 2);
+  if (smooth && !calm) bar.scrollTo({ left, behavior: "smooth" });
+  else bar.scrollLeft = left;
+}
 function buildBar() {
   const list = looksIn(st.cat);
   if (!list.length) {
@@ -135,15 +149,16 @@ function buildBar() {
     $("bar").replaceChildren(...list.map(f => { const b = document.createElement("button"); b.dataset.fx = f.id; b.setAttribute("aria-label", f.name); b.setAttribute("aria-pressed", f === st.fx); const n = document.createElement("span"); n.textContent = f.name; b.append(document.createElement("canvas"), n); b.onclick = () => choose(f); return b; }));
   }
   for (const c of $("cats").children) { const on = c.dataset.cat === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); }
-  $("bar").scrollLeft = 0; syncFavBtn(); if (list.length) refreshThumbs();
+  centerActiveInBar(false); syncFavBtn(); if (list.length) refreshThumbs();
 }
-["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
+["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
+let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) st.strength = 100; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
-  if (f === FX[0]) { st.adj = { ...S0 }; st.meter = 1; st.long = 1280; slow = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
+  if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; st.long = 1280; slow = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
   else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect, false); }
   else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect, false); st.saved = null; }
-  for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
+  for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); }
+  centerActiveInBar(true);
   syncFavBtn();
   $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
 function setShape(i, persist = true) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); if (persist) { try { localStorage.lastAspect = i; } catch { } if (st.saved) st.saved.aspect = i; } dirty = true; }
@@ -166,8 +181,8 @@ function syncVolumeShutter() {
     ms.setVolumeShutter({ enabled }).catch(() => { });
   }
 }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); levFresh = dirty = true; st.peek = false; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
-  syncTex(); syncVolumeShutter();
+function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+  syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
@@ -356,6 +371,7 @@ function suspendApp() {
     camSuspended = true;
     stopCam();
     stopMic();
+    if (typeof syncHorizon === "function") syncHorizon(false);
     vid.pause();
     vid.srcObject = null;
     fed = [];
@@ -363,6 +379,7 @@ function suspendApp() {
 }
 function resumeApp() {
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play().catch(() => { }); }
+  if (typeof syncHorizon === "function") syncHorizon();
   if (st.screen === "camera" && !rec) {
     const t = stream?.getVideoTracks?.()[0];
     if (camSuspended || !stream || !t || t.readyState !== "live" || t.muted) {
@@ -672,6 +689,7 @@ function syncSettingsUI() {
   $("setSfx").checked = sfx.on;
   $("setHaptics").checked = sfx.haptics;
   $("setMirror").checked = st.mirror;
+  $("setLevel").checked = st.horizon;
   $("setAutoRow").hidden = iOS;
   $("setAutoSave").checked = $("autoSave").checked;
   let defF = "user"; try { if (localStorage.defaultFacing === "environment") defF = "environment"; } catch { }
@@ -692,6 +710,16 @@ $("settings").onclose = () => { syncVolumeShutter(); dirty = true; };
 $("setSfx").onchange = e => { sfx.on = e.target.checked; syncSfx(); };
 $("setHaptics").onchange = e => { sfx.haptics = e.target.checked; };
 $("setMirror").onchange = e => { sfx.click(); st.mirror = e.target.checked; try { localStorage.mirror = st.mirror ? "1" : "0"; } catch { } dirty = true; };
+$("setLevel").onchange = async e => {
+  sfx.click();
+  if (e.target.checked && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+    try { if (await DeviceMotionEvent.requestPermission() !== "granted") { e.target.checked = false; return toast("Motion sensor permission denied."); } }
+    catch { e.target.checked = false; return; }
+  }
+  st.horizon = e.target.checked;
+  try { localStorage.horizon = st.horizon ? "1" : "0"; } catch { }
+  if (typeof syncHorizon === "function") syncHorizon();
+};
 $("setAutoSave").onchange = e => { $("autoSave").checked = e.target.checked; $("autoSave").dispatchEvent(new Event("change")); };
 document.querySelectorAll("#setQuality button").forEach(b => b.onclick = () => {
   sfx.click(); st.photoMax = +b.dataset.q;
@@ -748,35 +776,52 @@ $("updCheck").onclick = async () => {
 };
 $("updGet").onclick = () => { sfx.click(); if (latestApkUrl) openExternal(latestApkUrl); };
 $("updReleases").onclick = () => { sfx.click(); openExternal(REPO_RELEASES_PAGE); };
+$("setWhatsNew").onclick = () => { sfx.click(); $("settings").close(); openWhatsNew(); };
 $("setReset").onclick = () => {
   sfx.click();
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "photoMax", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "photoMax", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
-  sfx.on = true; sfx.haptics = true; st.mirror = true; st.photoMax = 2400; wmFrame = "none";
-  st.grid = 0; markGrid(); drawGrid();
+  sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.photoMax = 2400; st.strength = 100; wmFrame = "none";
+  st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
   syncSfx(); setShape(0, false); syncSettingsUI();
   toast("Settings reset to defaults.", 2200);
 };
 
+/* ---------- Desktop / Keyboard shortcuts ---------- */
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") || e.target.closest("input,textarea,select,[contenteditable]")) return;
+  if (e.code === "Space" && st.screen === "camera") {
+    if (e.target.closest("button")) e.target.blur();
+    e.preventDefault(); $("shutter").click();
+  } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    const l = looksIn(st.cat === "Favs" ? "Favs" : st.fx === FX[0] ? st.cat : st.fx.cat);
+    if (l.length) { e.preventDefault(); choose(l[(l.indexOf(st.fx) + (e.key === "ArrowRight" ? 1 : -1) + l.length) % l.length]); }
+  } else if ((e.key === "f" || e.key === "F") && st.screen === "camera" && !rec && $("flip").style.visibility !== "hidden") {
+    $("flip").click();
+  } else if ((e.key === "g" || e.key === "G") && !rec) {
+    setMenu(true); $("gridBtn").click();
+  } else if ((e.key === "m" || e.key === "M") && !rec) {
+    $("menuBtn").click();
+  }
+});
+
 /* ---------- What's New (shown once per update) ---------- */
 const WHATS_NEW = {
-  id: "2026-12-24-r1",
+  id: "2026-12-24-r2",
   items: [
-    ["True Original camera:", "Direct single-pass raw feed with zero leftover filters and full resolution restored."],
-    ["Fixed camera freeze on resume:", "Cleanly pauses and restarts the camera when backgrounding or reopening Pixelr."],
-    ["Settings & in-app updates:", "New MENU → Settings & Updates for mirror selfies, photo quality, haptics, and 1-tap APK updates."],
-    ["In-place Android updates:", "Consistent release signing lets future builds update without losing your gallery or favorites."]
+    ["Active filter stays centered:", "Switching tabs keeps your active look centered, remembers scroll per tab, and renders visible thumbnails first."],
+    ["Filter Strength slider (0–100%):", "Dial back the intensity of any of the 130+ filters right inside Adjust."],
+    ["Hold-to-compare & Horizon level:", "Holding the viewfinder shows an ORIGINAL badge; enable the gyro Horizon level inside Settings."],
+    ["Keyboard shortcuts & What's new:", "Use Space to shoot, ←/→ to switch filters, F to flip, and reopen What's new anytime in Settings."]
   ]
 };
-function maybeShowWhatsNew() {
+function openWhatsNew(key = null) {
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0 };
-  const key = bi.build ? `b${bi.build}` : WHATS_NEW.id;
-  try { if (localStorage.seenUpdate === key) return; } catch { return; }
   $("wnVer").textContent = bi.build ? `v${bi.version}` : "NEW";
   $("wnList").replaceChildren(...WHATS_NEW.items.map(([lead, body]) => {
     const li = document.createElement("li");
@@ -784,10 +829,15 @@ function maybeShowWhatsNew() {
     li.append(b, document.createTextNode(body));
     return li;
   }));
-  const markSeen = () => { try { localStorage.seenUpdate = key; } catch { } syncVolumeShutter(); };
-  $("whatsNew").onclose = markSeen;
+  $("whatsNew").onclose = () => { if (key) { try { localStorage.seenUpdate = key; } catch { } } syncVolumeShutter(); };
   $("wnClose").onclick = () => { sfx.click(); $("whatsNew").close(); };
   if (!$("whatsNew").open) { $("whatsNew").showModal(); syncVolumeShutter(); }
+}
+function maybeShowWhatsNew() {
+  const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0 };
+  const key = bi.build ? `b${bi.build}` : WHATS_NEW.id;
+  try { if (localStorage.seenUpdate === key) return; } catch { return; }
+  openWhatsNew(key);
 }
 
 function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
