@@ -4,7 +4,8 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: false, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const TIMERS = [0, 3, 5, 10, 15, 30];
 const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, dirty = true, frames = 0, wake = null;
 
@@ -25,7 +26,8 @@ const ICONS = {
 };
 function icon(b, name) { const rows = ICONS[name].split("/"), w = Math.max(...rows.map(r => r.length)); let s = "";
   rows.forEach((r, y) => [...r].forEach((c, x) => c === "#" && (s += `<path d="M${x} ${y}h1.02v1.02h-1.02z"/>`)));
-  b.innerHTML = `<svg viewBox="0 0 ${w} ${rows.length}" aria-hidden="true" fill="currentColor">${s}</svg>`; }
+  const svg = `<svg viewBox="0 0 ${w} ${rows.length}" aria-hidden="true" fill="currentColor">${s}</svg>`, host = b.querySelector(".m-ico");
+  if (host) host.innerHTML = svg; else b.innerHTML = svg; }
 document.querySelectorAll("[data-i]").forEach(b => icon(b, b.dataset.i));
 
 /* ---------- picture source ---------- */
@@ -79,15 +81,19 @@ let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; if (f !== F
   if (f.adj) { st.saved ??= { adj: st.adj, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect); } else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset.fx === f.id; b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
   $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); }
-function setShape(i) { st.aspect = i; levFresh = true; $("aspect").textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); dirty = true; }
+function setShape(i) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); dirty = true; }
 $("aspect").onclick = () => { sfx.click(); setShape((st.aspect + 1) % SHAPES.length); };
+function syncMenuDot() { $("menuBtn").classList.toggle("has-active", !!(st.timer || st.grid > 0)); }
+function setMenu(open) { $("camMenu").hidden = !open; $("menuBtn").setAttribute("aria-expanded", open); if (!open) $("gridmenu").hidden = true; }
+$("menuBtn").onclick = () => { sfx.click(); setMenu($("camMenu").hidden); };
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("camMenu").hidden) setMenu(false); });
 function syncSfx() { icon($("sfxBtn"), sfx.on ? "sound" : "mute"); $("sfxBtn").setAttribute("aria-pressed", sfx.on); $("sfxBtn").setAttribute("aria-label", sfx.on ? "Camera sounds: on" : "Camera sounds: muted"); }
 syncSfx();
 $("sfxBtn").onclick = () => { sfx.on = !sfx.on; syncSfx(); };
 
 /* ---------- screens ---------- */
 let toastT; function toast(m, ms = 5000) { $("toast").textContent = m; clearTimeout(toastT); if (m && ms) toastT = setTimeout(() => $("toast").textContent = "", ms); }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; levFresh = dirty = true; st.peek = false; resetZoom(); $("gridmenu").hidden = true; showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+function go(screen) { st.screen = screen; body.dataset.screen = screen; levFresh = dirty = true; st.peek = false; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
   syncTex();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
@@ -117,7 +123,8 @@ $("openCam").onclick = () => openCamera();
 $("flip").onclick = async () => { sfx.click(); const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"), i = cams.findIndex(c => c.deviceId === st.device); openCamera(cams[(i + 1) % cams.length]?.deviceId); };
 $("torch").onclick = async () => { const on = $("torch").getAttribute("aria-pressed") !== "true"; try { if (!await camSet({ torch: on })) throw 0; sfx.click(); $("torch").setAttribute("aria-pressed", on); } catch { toast("The flashlight isn't available on this camera."); } };
-$("timer").onclick = () => { st.timer = !st.timer; sfx.click(); $("timer").setAttribute("aria-pressed", st.timer); };
+function syncTimer() { const t = st.timer; $("timer").setAttribute("aria-pressed", t > 0); $("timer").setAttribute("aria-label", t ? `${t} second timer` : "Timer: off"); ($("timerVal") || $("timer")).textContent = t ? `${t}s` : "Off"; syncMenuDot(); }
+$("timer").onclick = () => { st.timer = TIMERS[(TIMERS.indexOf(st.timer) + 1) % TIMERS.length]; sfx.click(); syncTimer(); };
 document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : "Take a pix"); showAdj(st.mode === "pro");
   if (st.mode !== "video") return stopMic(); if (mic) return;
   try { const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }); if (st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop()); mic = m; } catch { toast("Microphone is off, so videos will have no sound."); } });
@@ -143,9 +150,9 @@ const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0");
 async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return; sfx.shutter(); const fl = $("flash"); if (fl && !calm) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); } eng.upload(s); paint({ long: st.fx.id === "none" ? Math.max(w, h) : 2400 });
   const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0); paint(); dirty = true;
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg"); }
-const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false;
-async function countdown() { counting = true; const mine = token; for (let i = 3; i && mine === token; i--) { $("count").textContent = i; sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token; }
-$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting || !ready()) return; if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
+async function countdown() { counting = true; countCancel = false; const mine = token; for (let i = st.timer; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === st.timer || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
+$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting) { countCancel = true; sfx.click(); return; } if (!ready()) return; if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -163,6 +170,7 @@ async function record(file) {
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
     if (!file) sfx.recStart();
+    setMenu(false);
     rec = r; r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
   } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { rec = null; vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
@@ -170,8 +178,104 @@ function recTick() { const n = performance.now(); if (rec.state === "recording")
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (rec && !rec.file) rec.stop(); else if (rec) { rec.pause(); vid.pause(); } return; }
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play(); } if (st.screen === "camera" && stream?.getVideoTracks()[0]?.readyState === "ended") openCamera(); else if (st.screen === "camera") vid.play().catch(() => { }); dirty = true; });
 
-/* ---------- result ---------- */
-let out = null, outUrl = null;
+/* ---------- result & watermark ---------- */
+let out = null, outUrl = null, origBlob = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0;
+try {
+  $("wmOn").checked = localStorage.wmOn === "1";
+  $("wmName").value = localStorage.wmName || "";
+  $("wmLoc").value = localStorage.wmLoc || "";
+  $("wmTime").checked = localStorage.wmTime !== "0";
+} catch { }
+function wmFmtTime(ts) {
+  const d = new Date(ts || Date.now()), mo = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][d.getMonth()];
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getDate())} ${mo} '${String(d.getFullYear()).slice(-2)}  ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+async function stampWatermark(blob, ts) {
+  const im = await createImageBitmap(blob), c = document.createElement("canvas");
+  c.width = im.width; c.height = im.height;
+  const x = c.getContext("2d"), W = c.width, H = c.height;
+  x.drawImage(im, 0, 0); im.close();
+  const base = Math.max(18, Math.round(Math.min(W, H) * 0.025)), pad = Math.round(base * 0.95);
+  const name = $("wmName").value.trim(), loc = $("wmLoc").value.trim(), showTime = $("wmTime").checked;
+  const rightParts = [];
+  if (loc) rightParts.push(loc);
+  if (showTime) rightParts.push(wmFmtTime(ts));
+  const rightText = rightParts.join(" · ");
+  const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
+  const fMeta = `700 ${Math.round(base * 0.84)}px "Chakra Petch", system-ui, sans-serif`;
+  x.font = fBrand; const brandW = x.measureText("PIXELR").width;
+  x.font = fMeta; const nameW = name ? x.measureText(" · " + name).width : 0, rightW = rightText ? x.measureText(rightText).width : 0;
+  const stacked = rightText && (brandW + nameW + rightW + pad * 3 > W);
+  const bandH = Math.round(base * (stacked ? 4.4 : 3.1));
+  const grad = x.createLinearGradient(0, H - bandH, 0, H);
+  grad.addColorStop(0, "rgba(13, 16, 20, 0)");
+  grad.addColorStop(0.55, "rgba(13, 16, 20, 0.52)");
+  grad.addColorStop(1, "rgba(13, 16, 20, 0.82)");
+  x.fillStyle = grad; x.fillRect(0, H - bandH, W, bandH);
+  x.textBaseline = "bottom"; x.shadowColor = "rgba(0, 0, 0, 0.85)"; x.shadowBlur = Math.max(3, Math.round(base * 0.16)); x.shadowOffsetY = 2;
+  const y1 = stacked ? H - pad - Math.round(base * 1.15) : H - pad;
+  x.textAlign = "left"; x.font = fBrand; x.fillStyle = "#f5c542"; x.fillText("PIXELR", pad, y1);
+  if (name) { x.font = fMeta; x.fillStyle = "#eef2f6"; x.fillText(" · " + name, pad + brandW, y1); }
+  if (rightText) {
+    x.font = fMeta; x.fillStyle = "rgba(238, 242, 246, 0.92)";
+    if (stacked) { x.textAlign = "left"; x.fillText(rightText, pad, H - pad); }
+    else { x.textAlign = "right"; x.fillText(rightText, W - pad, H - pad); }
+  }
+  return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+}
+function syncWmUI(video) {
+  $("wmbox").hidden = video;
+  const on = !video && $("wmOn").checked;
+  $("wmFields").hidden = !on;
+  $("wmTimeWrap").hidden = !on;
+}
+async function renderOut() {
+  if (!origBlob) return;
+  const seq = ++wmSeq, video = origBlob.type.startsWith("video"), useWm = !video && $("wmOn").checked;
+  const activeBlob = useWm ? await stampWatermark(origBlob, origTime) : origBlob;
+  if (seq !== wmSeq || !origBlob) return;
+  if (outUrl) URL.revokeObjectURL(outUrl);
+  out = new File([activeBlob], origName, { type: activeBlob.type });
+  outUrl = URL.createObjectURL(activeBlob);
+  const img = $("shot").querySelector("img");
+  if (img) img.src = outUrl;
+  const can = !!navigator.canShare?.({ files: [out] }), mine = out; ready2 = {};
+  if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(activeBlob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
+}
+function saveWmPrefs() {
+  try {
+    localStorage.wmOn = $("wmOn").checked ? "1" : "0";
+    localStorage.wmName = $("wmName").value.trim();
+    localStorage.wmLoc = $("wmLoc").value.trim();
+    localStorage.wmTime = $("wmTime").checked ? "1" : "0";
+  } catch { }
+}
+$("wmOn").onchange = () => { sfx.click(); saveWmPrefs(); syncWmUI(false); renderOut(); };
+$("wmTime").onchange = () => { sfx.click(); saveWmPrefs(); renderOut(); };
+for (const id of ["wmName", "wmLoc"]) $(id).oninput = () => { saveWmPrefs(); clearTimeout(wmDeb); wmDeb = setTimeout(renderOut, 150); };
+$("wmPin").onclick = () => {
+  sfx.click();
+  if (!navigator.geolocation) return $("saveHint").textContent = "Location isn't supported in this browser. Type it manually.";
+  const btn = $("wmPin"); btn.disabled = true; btn.textContent = "…";
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const { latitude, longitude } = pos.coords;
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=12`);
+      const j = await r.json(), a = j.address || {};
+      const city = a.city || a.town || a.village || a.suburb || a.county || "";
+      const region = a.state || a.country || "";
+      const label = [city, region].filter(Boolean).join(", ") || `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`;
+      $("wmLoc").value = label.slice(0, 40); saveWmPrefs(); renderOut();
+    } catch {
+      const { latitude, longitude } = pos.coords;
+      $("wmLoc").value = `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`; saveWmPrefs(); renderOut();
+    } finally { btn.disabled = false; btn.textContent = "GPS"; }
+  }, () => {
+    btn.disabled = false; btn.textContent = "GPS";
+    $("saveHint").textContent = "Couldn't get GPS location. You can type a place manually.";
+  }, { timeout: 8000, maximumAge: 300000 });
+};
 function download() { const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads."; }
 async function share(f = out) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } } }
 // fits a photo into a story or post size, with a soft blurred copy of itself behind
@@ -181,16 +285,17 @@ async function reframe(blob, W, H) { const im = await createImageBitmap(blob), c
 let ready2 = {}, shown = { item: null, at: -1 };
 function shareList(video) { const pick = (app, then) => `In the menu that opens, choose ${app}${then ? `, then ${then}` : ""}.`;
   return [["WhatsApp", pick("WhatsApp")], ["Instagram story", pick("Instagram", "Story"), "story"], video ? ["Instagram Reels", pick("Instagram", "Reels")] : ["Instagram post", pick("Instagram", "Post or Feed"), "post"], ["Snapchat", pick("Snapchat")], video ? ["YouTube Shorts", pick("YouTube")] : ["Facebook", pick("Facebook")], ["More apps", ""]]; }
-function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
+  syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
   $("rAlt").textContent = "Download"; $("rAlt").onclick = download; $("rAlt").hidden = !viaShare; $("sharebox").hidden = !can;
-  // make the story and post versions now, so the share menu opens at once when tapped
-  if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(blob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
+  if (!video && $("wmOn").checked) renderOut();
+  else if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(blob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
   $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { $("saveHint").textContent = hint; share((!video && ready2[kind]) || out); }; return b; }));
   $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); }
 $("rBack").onclick = () => $("result").close();
-$("result").onclose = () => { $("shot").replaceChildren(); URL.revokeObjectURL(outUrl); out = outUrl = null; if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
+$("result").onclose = () => { wmSeq++; origBlob = null; $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";

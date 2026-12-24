@@ -35,7 +35,7 @@ function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); i
 /* ---------- touch: tap to focus, pinch to zoom, drag to move, swipe to change, hold to compare ---------- */
 const fingers = new Map(); let g = null; const stageEl = $("stage");
 const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
-stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#gridmenu") || !ready()) return; $("gridmenu").hidden = true; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; dirty = true; } }, 420) };
   else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
 addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -75,7 +75,7 @@ function spiral(W, H, flip) { const tall = H > W, PHI = 1.618034; let x = 0, y =
     if (k === 0) { arc(x, y + h, x + s, y); cut(x + s, y, x + s, y + h); x += s; w -= s; } else if (k === 1) { arc(x, y, x + s, y + s); cut(x, y + s, x + w, y + s); y += s; h -= s; }
     else if (k === 2) { arc(x + w, y, x + w - s, y + s); cut(x + w - s, y, x + w - s, y + h); w -= s; } else { arc(x + w, y + h, x, y + h - s); cut(x, y + h - s, x + w, y + h - s); h -= s; } } return d; }
 GRIDS.forEach((n, i) => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { sfx.click(); st.grid = i; $("gridmenu").hidden = true; markGrid(); drawGrid(); try { localStorage.grid = i; } catch { } }; $("gridmenu").append(b); });
-function markGrid() { [...$("gridmenu").children].forEach((b, i) => b.setAttribute("aria-pressed", i === st.grid)); $("gridBtn").setAttribute("aria-pressed", st.grid > 0); }
+function markGrid() { [...$("gridmenu").children].forEach((b, i) => b.setAttribute("aria-pressed", i === st.grid)); $("gridBtn").setAttribute("aria-pressed", st.grid > 0); syncMenuDot(); }
 $("gridBtn").onclick = () => { sfx.click(); $("gridmenu").hidden = !$("gridmenu").hidden; };
 try { st.grid = +localStorage.grid % GRIDS.length || 0; } catch { } markGrid();
 

@@ -150,6 +150,7 @@ button:disabled {
 /* ---------- Minecraft-beveled gunmetal hardware keycaps ---------- */
 .slot,
 .big,
+.m-btn,
 #adjbtns button,
 #gridmenu button,
 #apps button {
@@ -163,6 +164,7 @@ button:disabled {
 }
 .slot:active,
 .big:active,
+.m-btn:active,
 #adjbtns button:active,
 #gridmenu button:active,
 #apps button:active {
@@ -171,7 +173,8 @@ button:disabled {
     inset var(--b) var(--b) var(--chassis-shade),
     inset calc(var(--b) * -1) calc(var(--b) * -1) var(--chassis-lit);
 }
-.slot[aria-pressed="true"] {
+.slot[aria-pressed="true"],
+.m-btn[aria-pressed="true"] {
   background: var(--amber);
   color: var(--amber-ink);
   box-shadow:
@@ -316,9 +319,31 @@ button:disabled {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-#top .slot[aria-pressed="true"] {
+#top .slot[aria-pressed="true"],
+#top #menuBtn[aria-expanded="true"] {
   background: var(--amber);
   color: var(--amber-ink);
+  box-shadow:
+    inset var(--b) var(--b) var(--amber-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--amber-lit),
+    0 1px 4px rgba(0, 0, 0, 0.4);
+}
+#menuBtn {
+  position: relative;
+}
+#menuBtn.has-active::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  background: var(--amber);
+  box-shadow: 0 0 0 1px var(--chassis-shade);
+}
+#menuBtn[aria-expanded="true"].has-active::after {
+  background: var(--amber-ink);
+  box-shadow: none;
 }
 
 #brand {
@@ -368,27 +393,74 @@ button:disabled {
   transform: translateX(-50%) translateY(1px);
 }
 
-#gridmenu {
+#camMenu {
   position: absolute;
   top: calc(max(10px, env(safe-area-inset-top)) + 52px);
   right: 12px;
   z-index: 4;
+  width: min(calc(100% - 24px), 276px);
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
+  gap: 8px;
   background: var(--chassis);
-  padding: 8px;
+  padding: 10px;
   border-radius: 2px;
   box-shadow:
     inset var(--b) var(--b) var(--chassis-lit),
     inset calc(var(--b) * -1) calc(var(--b) * -1) var(--chassis-shade),
-    0 12px 28px rgba(0, 0, 0, 0.65);
+    0 14px 34px rgba(0, 0, 0, 0.7);
   animation: popIn 160ms var(--ease);
 }
-#gridmenu button {
-  height: 38px;
-  padding: 0 12px;
+#menuItems {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.m-btn {
+  height: 44px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   font-size: 13.5px;
+  font-weight: 700;
+}
+.m-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.m-ico svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.m-val {
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--amber);
+  padding: 2px 5px;
+  background: var(--well);
+  border-radius: 1px;
+  box-shadow: inset 1px 1px var(--well-shade), inset -1px -1px var(--well-lit);
+}
+.m-btn[aria-pressed="true"] .m-val {
+  background: var(--amber-ink);
+  color: var(--amber);
+  box-shadow: none;
+}
+#gridmenu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 2px solid var(--well);
+  animation: popIn 140ms var(--ease);
+}
+#gridmenu button {
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
   font-weight: 600;
 }
 #gridmenu button[aria-pressed="true"] {
@@ -988,7 +1060,7 @@ body:not([data-screen="camera"]) #brand,
 [data-screen="video"] :is(#shutter, #flip, #modes, #timer) {
   display: none;
 }
-.recording :is(#back, #timer, #sfxBtn, #aspect, #sound, #modes, #tex, #gridBtn),
+.recording :is(#back, #menuBtn, #timer, #sfxBtn, #aspect, #sound, #modes, #tex, #gridBtn),
 .recording :is(#pick, #flip, #play) {
   visibility: hidden;
 }
@@ -1037,6 +1109,120 @@ body:not([data-screen="camera"]) #brand,
   min-height: 0;
   -webkit-user-select: auto;
   -webkit-touch-callout: default;
+}
+#wmbox {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--well);
+  border-radius: 2px;
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+}
+#wmHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wm-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+#wmOn {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 2px;
+  background: var(--chassis);
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease);
+}
+#wmOn::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: var(--ink);
+  box-shadow: inset 2px 2px #fff, inset -2px -2px #9ca6b2;
+  transition: transform 160ms var(--ease);
+}
+#wmOn:checked {
+  background: var(--grass);
+}
+#wmOn:checked::before {
+  transform: translateX(20px);
+}
+.wm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.wm-chip input {
+  accent-color: var(--amber);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+.wm-chip:has(input:checked) {
+  color: var(--amber);
+}
+#wmFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  animation: popIn 140ms var(--ease);
+}
+#wmFields input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px;
+  font: 500 13.5px/1 var(--font-ui);
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow:
+    inset 2px 2px var(--well-shade),
+    inset -2px -2px var(--well-lit);
+  user-select: text;
+  -webkit-user-select: text;
+}
+#wmFields input::placeholder {
+  color: var(--ink-dim);
+}
+.wm-locrow {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+#wmPin {
+  height: 36px;
+  min-width: 44px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+@media (max-width: 420px) {
+  #wmFields {
+    grid-template-columns: 1fr;
+  }
 }
 #sharebox h2 {
   margin: 0 0 8px;
@@ -1326,7 +1512,8 @@ body:not([data-screen="camera"]) #brand,
 }
 
 @media (hover: hover) {
-  .slot:hover:not(:disabled):not([aria-pressed="true"]),
+  .slot:hover:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]),
+  .m-btn:hover:not(:disabled):not([aria-pressed="true"]),
   .big:hover:not(.plain):not(.go):not(:disabled),
   #adjbtns button:hover:not(:disabled),
   #gridmenu button:hover:not([aria-pressed="true"]),
