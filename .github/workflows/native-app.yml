@@ -1,0 +1,86 @@
+name: Build Pixelr with native camera (test)
+
+on:
+  push:
+    branches: [native-camera]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.20-native.%s", build: 20, sha: "%s" };\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > build-info.js
+          npm ci && npm run cap:sync
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
+            echo "PIXELR_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_ENV"
+          fi
+      # same version code as the current release, so either one can be installed over the other without losing photos
+      - name: Build
+        env:
+          PIXELR_VERSION_CODE: 20
+          PIXELR_VERSION_NAME: 1.0.20-native.${{ github.run_number }}
+          PIXELR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PIXELR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PIXELR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          jobs=assembleDebug; [ -n "$PIXELR_KEYSTORE_PATH" ] && jobs="assembleDebug assembleRelease" || echo "::warning::no signing key, so there is no installable release build"
+          if ! bash android/gradlew -p android $jobs 2>&1 | tee build.log; then
+            grep -E "error:|What went wrong" -A3 build.log | head -14 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk pixelr-debug.apk
+          [ -z "$PIXELR_KEYSTORE_PATH" ] || cp android/app/build/outputs/apk/release/app-release.apk pixelr-native.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only
+          path: pixelr-debug.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixelr-native
+          path: pixelr-native.apk
+          retention-days: 30
+          if-no-files-found: ignore
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
+          script: bash native-test/e2e.sh

@@ -232,7 +232,7 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`
 precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop;uniform float F;out vec4 o;
 void main(){vec2 v=gl_FragCoord.xy/R;if(F>.5)v.y=1.-v.y;o=vec4(texture(src,crop.xy+v*crop.zw).rgb,1);}`);
     // crops, mirrors and grades the picture before any effect sees it (skips idle optional ops)
-    this.prep = this.link(`#version 300 es
+    this.prep = this.link(this.prepSource = `#version 300 es
 precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop,a2,a3;uniform vec2 lev;uniform vec3 adj;uniform float T,F;out vec4 o;
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 void main(){vec2 v=gl_FragCoord.xy/R;if(F>.5)v.y=1.-v.y;vec2 u=crop.xy+v*crop.zw;vec3 c=texture(src,u).rgb;
@@ -269,26 +269,28 @@ o=vec4(clamp(c,0.,1.),1);}`);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mag);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (t !== gl.TEXTURE_2D || w !== gl.TEXTURE_WRAP_R) gl.texParameteri(t, w, gl.CLAMP_TO_EDGE); return x; }
   // colour cube: for any colour, which tile is the closest match (flat typed arrays for speed)
-  lut(avgs) { const gl = this.gl, N = 32, d = new Uint8Array(N * N * N), s = packStats(avgs), n = s.n, ar = s.r, ag = s.g, ab = s.b, av = s.v;
+  lut(avgs, name) { const gl = this.gl, N = 32, d = new Uint8Array(N * N * N), s = packStats(avgs), n = s.n, ar = s.r, ag = s.g, ab = s.b, av = s.v;
     for (let b = 0, i = 0; b < N; b++) { const B = (b + .5) * 8;
       for (let g = 0; g < N; g++) { const G = (g + .5) * 8;
         for (let r = 0; r < N; r++, i++) { const R = (r + .5) * 8; let e = 1e9, best = 0;
           for (let k = 0; k < n; k++) { const dr = R - ar[k], dg = G - ag[k], db = B - ab[k], m = (R + ar[k]) * 0.001953125;
             const x = (2 + m) * dr * dr + 4 * dg * dg + (3 - m) * db * db + av[k]; if (x < e) { e = x; best = k; } }
           d[i] = best; } } }
+    this.keep?.(name, { kind: "3d", w: N, h: N, d: N, data: d });
     const t = this.tex(gl.TEXTURE_3D, gl.NEAREST, gl.NEAREST); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, N, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, d); return t; }
   useTiles(list) { this.tiles = list; if (this.blocks || list) this.packBlocks(list || makeBlocks()); }
   packBlocks(list) { const gl = this.gl; if (this.blocks) { gl.deleteTexture(this.blocks); gl.deleteTexture(this.blockLut); } const all = new Uint8Array(list.length * 1024); list.forEach((d, i) => all.set(d, i * 1024));
+    this.keep?.("blocks", { kind: "array", w: 16, h: 16, d: list.length, rgba: true, data: all });
     this.blocks = this.tex(gl.TEXTURE_2D_ARRAY, gl.NEAREST_MIPMAP_NEAREST, gl.NEAREST);
     gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 16, 16, list.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, all); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-    this.blockLut = this.lut(list.map(tileStats)); }
+    this.blockLut = this.lut(list.map(tileStats), "blockLut"); }
   packEmoji() { const gl = this.gl, s = 48, n = EMOJI.length, c = document.createElement("canvas"); c.width = c.height = s; const x = c.getContext("2d", { willReadFrequently: true });
     x.font = `${s * .8}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "#888";
     const all = new Uint8Array(n * s * s * 4), av = EMOJI.map((e, k) => { x.clearRect(0, 0, s, s); x.fillText(e, s / 2, s * .54); const d = x.getImageData(0, 0, s, s).data; all.set(d, k * s * s * 4);
       let a = 1, r0 = 0, r1 = 0, r2 = 0; for (let i = 0; i < d.length; i += 4) { const al = d[i + 3]; a += al; r0 += d[i] * al; r1 += d[i + 1] * al; r2 += d[i + 2] * al; } return [r0 / a, r1 / a, r2 / a]; });
-    c.width = c.height = 0;
+    c.width = c.height = 0; this.keep?.("emoji", { kind: "array", w: s, h: s, d: n, rgba: true, data: all });
     this.emoji = this.tex(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_NEAREST, gl.LINEAR);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, s, s, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, all); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); this.emojiLut = this.lut(av); }
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, s, s, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, all); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); this.emojiLut = this.lut(av, "emojiLut"); }
   // letters drawn at the exact size used, so they stay sharp: 64 by darkness, then 32 kana
   atlas(cw, ch) { const key = cw + "x" + ch, hit = this.atlases.get(key); if (hit) return hit; const gl = this.gl;
     const c = document.createElement("canvas"); c.width = cw * 16; c.height = ch * 6; const x = c.getContext("2d", { willReadFrequently: true });
@@ -299,6 +301,7 @@ o=vec4(clamp(c,0.,1.),1);}`);
     for (let g = 0; g < 64; g++) put(inks.reduce((a, b) => Math.abs(b[1] / max - g / 63) < Math.abs(a[1] / max - g / 63) ? b : a)[0], g);
     x.font = `bold ${cw * 1.25}px "MS Gothic","Hiragino Sans","Noto Sans CJK JP",monospace`; [...KANA].forEach((s, i) => put(s, 64 + i));
     const d = x.getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+    this.keep?.("chars" + key, { kind: "2d", w: c.width, h: c.height, data: a });
     const t = this.tex(gl.TEXTURE_2D, gl.NEAREST, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, c.width, c.height, 0, gl.RED, gl.UNSIGNED_BYTE, a);
     c.width = c.height = 0;
     if (this.atlases.size > 10) { const [k, o] = this.atlases.entries().next().value; gl.deleteTexture(o); this.atlases.delete(k); }

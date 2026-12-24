@@ -1,0 +1,513 @@
+package com.pixelr.camera;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraMetadata;
+import android.hardware.camera2.CaptureRequest;
+import android.media.MediaRecorder;
+import android.opengl.GLSurfaceView;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.util.Base64;
+import android.util.Log;
+import android.util.Range;
+import android.util.Size;
+import android.view.Surface;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.camera.camera2.interop.Camera2CameraControl;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
+import androidx.camera.camera2.interop.CaptureRequestOptions;
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
+import androidx.camera.core.Camera;
+import androidx.camera.core.CameraInfo;
+import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ExposureState;
+import androidx.camera.core.FocusMeteringAction;
+import androidx.camera.core.ImageCapture;
+import androidx.camera.core.ImageCaptureException;
+import androidx.camera.core.ImageProxy;
+import androidx.camera.core.MeteringPoint;
+import androidx.camera.core.Preview;
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory;
+import androidx.camera.core.SurfaceRequest;
+import androidx.camera.core.ZoomState;
+import androidx.camera.core.resolutionselector.AspectRatioStrategy;
+import androidx.camera.core.resolutionselector.ResolutionSelector;
+import androidx.camera.core.resolutionselector.ResolutionStrategy;
+import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.core.content.ContextCompat;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** The camera without the WebView: CameraX feeds NativeEngine, which draws behind the transparent web page. Driven by native.js. */
+@CapacitorPlugin(name = "NativeCamera", permissions = {
+    @Permission(alias = "camera", strings = { Manifest.permission.CAMERA }),
+    @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO })
+})
+public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
+    private static final String TAG = "PixelrNative";
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private HandlerThread frameThread;
+    private GLSurfaceView view;
+    private NativeEngine engine;
+    private boolean contextReady;
+    private Runnable whenReady;
+    private ProcessCameraProvider provider;
+    private Camera camera;
+    private ImageCapture stills;
+    private int session;
+    private long rateAt;
+    private MediaRecorder recorder;
+    private Surface recorderSurface;
+    private File recording;
+
+    /* ---------- opening ---------- */
+    @PluginMethod
+    public void open(PluginCall call) {
+        if (getPermissionState("camera") != PermissionState.GRANTED) { requestPermissionForAlias("camera", call, "cameraAnswered"); return; }
+        ui.post(() -> begin(call));
+    }
+
+    @PermissionCallback
+    private void cameraAnswered(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) ui.post(() -> begin(call)); else call.reject("Camera permission denied", "NotAllowedError");
+    }
+
+    private void begin(PluginCall call) {
+        final int mine = ++session;
+        try {
+            if (view == null) build();
+            Runnable next = () -> {
+                var future = ProcessCameraProvider.getInstance(getContext());
+                future.addListener(() -> {
+                    if (mine != session) { call.reject("superseded", "Superseded"); return; }
+                    try { provider = future.get(); bind(call, mine); } catch (Exception e) { fail(call, e); }
+                }, ContextCompat.getMainExecutor(getContext()));
+            };
+            if (contextReady) next.run(); else whenReady = next;
+        } catch (Exception e) { fail(call, e); }
+    }
+
+    private void fail(PluginCall call, Exception e) { Log.e(TAG, "ERROR open", e); call.reject("Camera could not start: " + e.getMessage(), "NotReadableError"); }
+
+    private void build() {
+        frameThread = new HandlerThread("camera-frames"); frameThread.start();
+        view = new GLSurfaceView(getContext());
+        view.setEGLContextClientVersion(3);
+        // recordable, so the same context can also draw into the video encoder
+        view.setEGLConfigChooser((egl, display) -> {
+            int[] want = {0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3040, 0x40, 0x3142, 1, 0x3038}, n = new int[1];
+            javax.microedition.khronos.egl.EGLConfig[] out = new javax.microedition.khronos.egl.EGLConfig[1];
+            if (!egl.eglChooseConfig(display, want, out, 1, n) || n[0] == 0) { want[8] = 0x3038; egl.eglChooseConfig(display, want, out, 1, n); }
+            if (n[0] == 0) throw new IllegalArgumentException("no OpenGL ES 3");
+            return out[0];
+        });
+        view.setPreserveEGLContextOnPause(true);
+        engine = new NativeEngine(view, new Handler(frameThread.getLooper()), this);
+        view.setRenderer(engine);
+        view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        ViewGroup parent = (ViewGroup) bridge.getWebView().getParent();
+        parent.addView(view, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);
+    }
+
+    /** The steadiest range that reaches the wanted rate: 30-30 before 5-30, so the camera never slows itself down in dim light. */
+    static Range<Integer> pick(Iterable<Range<Integer>> ranges, int want) {
+        Range<Integer> best = null;
+        for (Range<Integer> r : ranges) {
+            if (best == null) { best = r; continue; }
+            int off = Math.abs(r.getUpper() - want), bestOff = Math.abs(best.getUpper() - want);
+            if (off < bestOff || (off == bestOff && r.getLower() > best.getLower())) best = r;
+        }
+        return best;
+    }
+
+    private static ResolutionSelector size(int w, int h) {
+        return new ResolutionSelector.Builder()
+            .setAspectRatioStrategy(w * 3 == h * 4 ? AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY : AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(new ResolutionStrategy(new Size(w, h), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build();
+    }
+
+    private void bind(PluginCall call, int mine) {
+        boolean front = "user".equals(call.getString("facing")), video = Boolean.TRUE.equals(call.getBoolean("video", false));
+        int w = call.getInt("width", 1920), h = call.getInt("height", 1440), fps = call.getInt("fps", 60);
+        provider.unbindAll(); camera = null; stills = null; engine.show(null);
+        CameraSelector selector = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA;
+        List<CameraInfo> infos = provider.getAvailableCameraInfos(), found = selector.filter(infos);
+        if (found.isEmpty() && !infos.isEmpty()) { front = !front; selector = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA; found = selector.filter(infos); }
+        if (found.isEmpty()) { call.reject("No camera", "NotFoundError"); return; }
+        Range<Integer> range = pick(found.get(0).getSupportedFrameRateRanges(), fps), top = pick(found.get(0).getSupportedFrameRateRanges(), 60);
+        int turn = turn();
+        Preview.Builder b = new Preview.Builder().setResolutionSelector(size(w, h)).setTargetRotation(turn);
+        if (range != null) b.setTargetFrameRate(range);
+        Preview preview = b.build();
+        engine.paceTo = fps < 30 && range != null && range.getUpper() > fps + 1 ? fps : 0;
+        final boolean isFront = front, both = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos).size() > 0 && CameraSelector.DEFAULT_BACK_CAMERA.filter(infos).size() > 0;
+        AtomicBoolean answered = new AtomicBoolean();
+        preview.setSurfaceProvider(request -> {
+            feed(request, turn, isFront);
+            if (!answered.compareAndSet(false, true)) return;
+            // answer once bindToLifecycle has returned and the camera's abilities are known
+            ui.post(() -> {
+                if (mine != session || camera == null) { call.reject("superseded", "Superseded"); return; }
+                JSObject o = describe(request.getResolution(), isFront);
+                o.put("fps", range == null ? 30 : Math.min(fps, range.getUpper())); o.put("maxFps", top == null ? 30 : top.getUpper()); o.put("cameras", both ? 2 : 1);
+                Log.i(TAG, "OPEN " + o);
+                call.resolve(o);
+            });
+        });
+        ImageCapture photo = video ? null : new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(size(2560, 1920)).setTargetRotation(turn).setJpegQuality(97).build();
+        try {
+            if (photo == null) camera = provider.bindToLifecycle(getActivity(), selector, preview);
+            else {
+                try { camera = provider.bindToLifecycle(getActivity(), selector, preview, photo); stills = photo; }
+                catch (IllegalArgumentException e) { Log.w(TAG, "no separate stills on this camera", e); provider.unbindAll(); camera = provider.bindToLifecycle(getActivity(), selector, preview); }
+            }
+        } catch (Exception e) { if (answered.compareAndSet(false, true)) fail(call, e); }
+    }
+
+    private int turn() { return getActivity().getWindowManager().getDefaultDisplay().getRotation(); }
+
+    private void feed(SurfaceRequest request, int turn, boolean front) {
+        Size s = request.getResolution();
+        view.queueEvent(() -> {
+            SurfaceTexture[] st = new SurfaceTexture[1]; int[] id = new int[1];
+            engine.orient(turn, front);
+            Surface surface = engine.openSurface(s.getWidth(), s.getHeight(), st, id);
+            request.provideSurface(surface, ContextCompat.getMainExecutor(getContext()), r -> view.queueEvent(() -> engine.closeSurface(st[0], surface, id)));
+        });
+    }
+
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private JSObject describe(Size size, boolean front) {
+        JSObject o = new JSObject();
+        boolean tall = turn() % 2 == 0;
+        int a = Math.max(size.getWidth(), size.getHeight()), b = Math.min(size.getWidth(), size.getHeight());
+        o.put("width", tall ? b : a); o.put("height", tall ? a : b); o.put("front", front); o.put("stills", stills != null);
+        CameraInfo info = camera.getCameraInfo();
+        o.put("torch", info.hasFlashUnit());
+        ZoomState z = info.getZoomState().getValue();
+        if (z != null) { o.put("zoomMin", z.getMinZoomRatio()); o.put("zoomMax", z.getMaxZoomRatio()); }
+        ExposureState e = info.getExposureState();
+        if (e.isExposureCompensationSupported()) {
+            float step = e.getExposureCompensationStep().floatValue();
+            o.put("evMin", e.getExposureCompensationRange().getLower() * step); o.put("evMax", e.getExposureCompensationRange().getUpper() * step); o.put("evStep", step);
+        }
+        try {
+            Camera2CameraInfo c = Camera2CameraInfo.from(info);
+            int[] caps = c.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+            boolean manual = false; if (caps != null) for (int k : caps) manual |= k == CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR;
+            Range<Integer> iso = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+            Range<Long> time = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+            if (manual && iso != null && time != null) {
+                o.put("isoMin", iso.getLower()); o.put("isoMax", iso.getUpper());
+                // the web counts shutter time in 100 microsecond steps; stop at a tenth of a second so the preview keeps moving
+                o.put("timeMin", Math.max(1, time.getLower() / 100000.0)); o.put("timeMax", Math.min(1000, time.getUpper() / 100000.0));
+            }
+            Float near = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+            if (manual && near != null && near > 0) o.put("nearest", 1 / near);
+        } catch (Exception ex) { Log.w(TAG, "characteristics", ex); }
+        return o;
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        ui.post(() -> {
+            session++; whenReady = null; camera = null; stills = null;
+            if (engine != null) engine.show(null);
+            if (provider != null) provider.unbindAll();
+            call.resolve();
+        });
+    }
+
+    /* ---------- zoom, torch, focus, exposure ---------- */
+    @PluginMethod
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    public void control(PluginCall call) {
+        ui.post(() -> {
+            Camera c = camera;
+            if (c == null) { call.reject("camera closed"); return; }
+            JSObject d = call.getData();
+            try {
+                if (d.has("torch")) c.getCameraControl().enableTorch(d.getBoolean("torch"));
+                if (d.has("ev")) {
+                    ExposureState e = c.getCameraInfo().getExposureState();
+                    if (e.isExposureCompensationSupported()) c.getCameraControl().setExposureCompensationIndex(e.getExposureCompensationRange().clamp((int) Math.round(d.getDouble("ev") / e.getExposureCompensationStep().doubleValue())));
+                }
+                if (d.has("manual")) manual(c, d.getJSONObject("manual"));
+                if (d.has("focus")) {
+                    JSONObject p = d.optJSONObject("focus");
+                    if (p == null) c.getCameraControl().cancelFocusAndMetering();
+                    else {
+                        // the page's point is on the upright picture; the camera wants it on its own sideways one
+                        float x = (float) p.getDouble("x"), y = (float) p.getDouble("y"), bx, by;
+                        switch (c.getCameraInfo().getSensorRotationDegrees(turn())) {
+                            case 90: bx = y; by = 1 - x; break;
+                            case 180: bx = 1 - x; by = 1 - y; break;
+                            case 270: bx = 1 - y; by = x; break;
+                            default: bx = x; by = y;
+                        }
+                        MeteringPoint point = new SurfaceOrientedMeteringPointFactory(1, 1).createPoint(bx, by, .15f);
+                        c.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(point).setAutoCancelDuration(6, TimeUnit.SECONDS).build());
+                    }
+                }
+                Runnable done = () -> {
+                    ZoomState z = c.getCameraInfo().getZoomState().getValue();
+                    JSObject o = new JSObject(); if (z != null) o.put("zoom", z.getZoomRatio()); call.resolve(o);
+                };
+                if (d.has("zoom")) c.getCameraControl().setZoomRatio((float) d.getDouble("zoom")).addListener(done, ContextCompat.getMainExecutor(getContext()));
+                else done.run();
+            } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+        });
+    }
+
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void manual(Camera c, JSONObject m) throws JSONException {
+        CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+        if (m.has("iso") && m.has("time")) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF);
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, m.getInt("iso"));
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, (long) (m.getDouble("time") * 100000));
+        }
+        if (m.has("distance")) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF);
+            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, (float) (1 / Math.max(.01, m.getDouble("distance"))));
+        }
+        Camera2CameraControl.from(c.getCameraControl()).setCaptureRequestOptions(b.build());
+    }
+
+    /* ---------- drawing ---------- */
+    @PluginMethod
+    public void program(PluginCall call) {
+        String id = call.getString("id"), source = call.getString("source");
+        if (view == null) { call.reject("not open"); return; }
+        view.queueEvent(() -> engine.program(id, source)); call.resolve();
+    }
+
+    @PluginMethod
+    public void texture(PluginCall call) {
+        if (view == null) { call.reject("not open"); return; }
+        byte[] data = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+        String name = call.getString("name", ""), kind = call.getString("kind", "2d");
+        int w = call.getInt("w", 1), h = call.getInt("h", 1), d = call.getInt("d", 1); boolean rgba = Boolean.TRUE.equals(call.getBoolean("rgba", false));
+        if ((long) w * h * d * (rgba ? 4 : 1) != data.length) { call.reject("bad texture size"); return; }
+        view.queueEvent(() -> {
+            try { engine.texture(name, kind.equals("array"), kind.equals("3d"), w, h, d, rgba, data); } catch (RuntimeException e) { onError("texture " + name + ": " + e.getMessage()); }
+        });
+        call.resolve();
+    }
+
+    private NativeEngine.Spec spec(JSONObject o) throws JSONException {
+        NativeEngine.Spec s = new NativeEngine.Spec();
+        s.w = o.getInt("W"); s.h = o.getInt("H"); s.c = (float) o.getDouble("c"); s.ch = (float) o.getDouble("ch"); s.mix = (float) o.getDouble("mix");
+        s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
+        s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect");
+        s.fx = o.isNull("fx") ? null : o.getString("fx"); s.look = o.isNull("look") ? null : o.getString("look"); s.chars = o.isNull("chars") ? null : o.getString("chars");
+        s.tiles = o.optBoolean("tiles");
+        return s;
+    }
+
+    private static float[] floats(JSONObject o, String k) throws JSONException {
+        JSONArray a = o.optJSONArray(k); if (a == null) return null;
+        float[] f = new float[a.length()]; for (int i = 0; i < f.length; i++) f[i] = (float) a.getDouble(i); return f;
+    }
+
+    @PluginMethod
+    public void render(PluginCall call) {
+        try {
+            if (view == null) { call.reject("not open"); return; }
+            NativeEngine.Spec s = spec(call.getObject("spec"));
+            // the web page may sit inside the system bars while the camera view fills the window
+            s.rect[0] += bridge.getWebView().getLeft(); s.rect[1] += bridge.getWebView().getTop();
+            // through the GL queue, so it can't overtake the programs and textures it needs
+            view.queueEvent(() -> engine.show(s));
+            call.resolve();
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    /* ---------- photos ---------- */
+    @PluginMethod
+    public void photo(PluginCall call) {
+        final NativeEngine.Spec s;
+        try { s = spec(call.getObject("spec")); } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); return; }
+        ui.post(() -> {
+            if (camera == null) { call.reject("camera closed"); return; }
+            if (stills == null || Boolean.TRUE.equals(call.getBoolean("live", false))) { finish(call, s, null); return; }
+            stills.setTargetRotation(turn());
+            AtomicBoolean once = new AtomicBoolean();
+            // never leave the shutter hanging: use the live frame if the still doesn't come
+            ui.postDelayed(() -> { if (once.compareAndSet(false, true)) { Log.w(TAG, "still timed out"); finish(call, s, null); } }, 4000);
+            stills.takePicture(worker, new ImageCapture.OnImageCapturedCallback() {
+                @Override public void onCaptureSuccess(@NonNull ImageProxy image) {
+                    Bitmap bmp = null;
+                    try (ImageProxy i = image) {
+                        ByteBuffer b = i.getPlanes()[0].getBuffer(); byte[] jpeg = new byte[b.remaining()]; b.get(jpeg);
+                        bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                        int deg = i.getImageInfo().getRotationDegrees();
+                        if (bmp != null && deg != 0) { Matrix m = new Matrix(); m.postRotate(deg); bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true); }
+                    } catch (Exception | OutOfMemoryError e) { Log.w(TAG, "still", e); bmp = null; }
+                    if (once.compareAndSet(false, true)) finish(call, s, bmp);
+                }
+                @Override public void onError(@NonNull ImageCaptureException e) { Log.w(TAG, "still", e); if (once.compareAndSet(false, true)) finish(call, s, null); }
+            });
+        });
+    }
+
+    private void finish(PluginCall call, NativeEngine.Spec s, Bitmap still) {
+        view.queueEvent(() -> {
+            try {
+                Bitmap done = engine.picture(s, still);
+                worker.execute(() -> {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(); done.compress(Bitmap.CompressFormat.JPEG, 97, out); done.recycle();
+                    JSObject o = new JSObject(); o.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    o.put("from", still == null ? "live" : still.getWidth() + "x" + still.getHeight()); call.resolve(o);
+                });
+            } catch (RuntimeException | OutOfMemoryError e) { Log.e(TAG, "ERROR photo", e); call.reject("photo: " + e.getMessage()); }
+        });
+    }
+
+    /* ---------- video ---------- */
+    @PluginMethod
+    public void mic(PluginCall call) {
+        if (getPermissionState("mic") != PermissionState.GRANTED) requestPermissionForAlias("mic", call, "micAnswered"); else micAnswered(call);
+    }
+
+    @PermissionCallback
+    private void micAnswered(PluginCall call) { JSObject o = new JSObject(); o.put("granted", getPermissionState("mic") == PermissionState.GRANTED); call.resolve(o); }
+
+    @SuppressWarnings("deprecation")
+    private MediaRecorder newRecorder() { return Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(getContext()) : new MediaRecorder(); }
+
+    @PluginMethod
+    public void startRecord(PluginCall call) {
+        int w = call.getInt("width", 0), h = call.getInt("height", 0), fps = call.getInt("fps", 30), bits = call.getInt("bitrate", 8_000_000);
+        boolean sound = Boolean.TRUE.equals(call.getBoolean("audio", false)) && getPermissionState("mic") == PermissionState.GRANTED;
+        worker.execute(() -> {
+            MediaRecorder r = null;
+            try {
+                if (view == null || recorder != null) throw new IllegalStateException("not ready");
+                recording = new File(getContext().getCacheDir(), "pixelr-recording.mp4");
+                r = newRecorder();
+                if (sound) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+                r.setVideoSource(MediaRecorder.VideoSource.SURFACE);
+                r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                r.setOutputFile(recording.getAbsolutePath());
+                r.setVideoEncoder(MediaRecorder.VideoEncoder.H264); r.setVideoSize(w, h); r.setVideoFrameRate(fps); r.setVideoEncodingBitRate(bits);
+                if (sound) { r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioSamplingRate(48000); r.setAudioChannels(1); r.setAudioEncodingBitRate(128000); }
+                r.setOnErrorListener((m, what, extra) -> notifyListeners("recordError", new JSObject()));
+                r.prepare();
+                Surface s = r.getSurface();
+                onGl(() -> engine.startEncoder(s, w, h));
+                r.start(); recorder = r; recorderSurface = s;
+                call.resolve();
+            } catch (Exception e) {
+                Log.e(TAG, "ERROR record", e);
+                try { onGl(() -> engine.stopEncoder()); } catch (Exception ignored) { }
+                if (r != null) r.release();
+                call.reject("Recording couldn't start: " + e.getMessage());
+            }
+        });
+    }
+
+    /** Runs on the GL thread and waits, passing on any failure. */
+    private void onGl(Runnable job) throws Exception {
+        CountDownLatch done = new CountDownLatch(1); RuntimeException[] error = new RuntimeException[1];
+        view.queueEvent(() -> { try { job.run(); } catch (RuntimeException e) { error[0] = e; } finally { done.countDown(); } });
+        if (!done.await(1500, TimeUnit.MILLISECONDS)) throw new IllegalStateException("graphics busy");
+        if (error[0] != null) throw error[0];
+    }
+
+    @SuppressLint("NewApi") // pausing arrived in Android 7; native.js hides the button before that
+    @PluginMethod
+    public void pauseRecord(PluginCall call) {
+        boolean pause = Boolean.TRUE.equals(call.getBoolean("pause", true));
+        worker.execute(() -> { try { if (recorder != null) { if (pause) recorder.pause(); else recorder.resume(); } call.resolve(); } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); } });
+    }
+
+    @PluginMethod
+    public void stopRecord(PluginCall call) {
+        worker.execute(() -> {
+            MediaRecorder r = recorder; recorder = null;
+            if (r == null) { call.reject("not recording"); return; }
+            Exception problem = null;
+            try { onGl(() -> engine.stopEncoder()); } catch (Exception e) { Log.w(TAG, "encoder", e); }
+            try { r.stop(); } catch (RuntimeException e) { problem = e; }
+            r.release(); if (recorderSurface != null) { recorderSurface.release(); recorderSurface = null; }
+            if (problem != null) { recording.delete(); call.reject("Nothing was recorded"); return; }
+            JSObject o = new JSObject(); o.put("path", "file://" + recording.getAbsolutePath()); o.put("size", recording.length()); call.resolve(o);
+        });
+    }
+
+    @PluginMethod
+    public void dropRecord(PluginCall call) { worker.execute(() -> { if (recorder == null && recording != null) recording.delete(); call.resolve(); }); }
+
+    /* ---------- news for the page ---------- */
+    @Override
+    public void onContext() {
+        ui.post(() -> {
+            boolean again = contextReady; contextReady = true;
+            if (whenReady != null) { Runnable r = whenReady; whenReady = null; r.run(); }
+            else if (again) notifyListeners("reset", new JSObject());
+        });
+    }
+
+    @Override
+    public void onProxy(Bitmap small) {
+        worker.execute(() -> {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, 85, out); small.recycle();
+            JSObject o = new JSObject(); o.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+            long now = System.nanoTime();
+            if (now - rateAt > 1_000_000_000L) {
+                double s = (now - rateAt) / 1e9; rateAt = now;
+                int cam = (int) Math.round(engine.cameraFrames.getAndSet(0) / s), drawn = (int) Math.round(engine.drawnFrames.getAndSet(0) / s);
+                o.put("camera", cam); o.put("drawn", drawn); Log.i(TAG, "CAMERA " + cam + " DRAWN " + drawn);
+            }
+            notifyListeners("proxy", o);
+        });
+    }
+
+    @Override
+    public void onError(String message) { Log.e(TAG, "ERROR " + message); JSObject o = new JSObject(); o.put("message", message); notifyListeners("failure", o); }
+
+    @Override protected void handleOnPause() { if (view != null) view.onPause(); }
+    @Override protected void handleOnResume() { if (view != null) view.onResume(); }
+    @Override protected void handleOnDestroy() {
+        session++; if (provider != null) provider.unbindAll();
+        if (frameThread != null) frameThread.quitSafely(); worker.shutdown();
+    }
+}

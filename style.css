@@ -153,6 +153,16 @@ button:disabled {
   object-fit: cover;
   pointer-events: none;
 }
+/* Android app: the camera is drawn behind a see-through page */
+html.nat-cam,
+html.nat-cam body,
+html.nat-cam #stage {
+  background: transparent;
+}
+html.nat-cam #view,
+html.nat-cam #vidWrap {
+  opacity: 0;
+}
 body.raw-cam #vidWrap {
   opacity: 1;
 }

@@ -135,7 +135,7 @@ function focusAt(X, Y) { const r = view.getBoundingClientRect(), a = (X - r.left
   // brighten or darken for the tapped spot, unless the camera can do that itself
   const point = !!navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest && (has("focusMode", "single-shot") || has("focusMode", "continuous")); clearTimeout(meterT);
   const meters = point && (has("exposureMode", "single-shot") || has("exposureMode", "continuous")) && !pro.iso && !pro.exposureTime;
-  if (!meters) { const [w, h] = dims(vid), k = Math.min(w, h) * .14 / digital(); px.drawImage(vid, Math.max(0, x * w - k / 2), Math.max(0, y * h - k / 2), k, k, 0, 0, 48, 48); const d = px.getImageData(0, 0, 48, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 587520;
+  if (!meters) { const [w, h] = dims(src()), k = Math.min(w, h) * .14 / digital(); px.drawImage(src(), Math.max(0, x * w - k / 2), Math.max(0, y * h - k / 2), k, k, 0, 0, 48, 48); const d = px.getImageData(0, 0, 48, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 587520;
     m = Math.min(.93, Math.max(.04, m)); st.meter = Math.min(1.7, Math.max(.45, 1 + (Math.log(.46) / Math.log(m) - 1) * .7)); meterT = setTimeout(() => { st.meter = 1; }, 12000); } else st.meter = 1;
   syncExpFill();
   if (point) { delete pro.focusDistance; camSet({ focusDistance: undefined, pointsOfInterest: [{ x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) }], focusMode: has("focusMode", "single-shot") ? "single-shot" : "continuous", ...(meters ? { exposureMode: has("exposureMode", "single-shot") ? "single-shot" : "continuous" } : {}) });

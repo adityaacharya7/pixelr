@@ -60,9 +60,9 @@ function icon(b, name) { const rows = ICONS[name].split("/"), w = Math.max(...ro
 document.querySelectorAll("[data-i]").forEach(b => icon(b, b.dataset.i));
 
 /* ---------- picture source ---------- */
-const src = () => st.screen === "image" ? picture : vid;
+const src = () => st.screen === "image" ? picture : nat.on && st.screen === "camera" ? nat.proxy : vid;
 const dims = s => s === vid ? [vid.videoWidth, vid.videoHeight] : [s?.width || 0, s?.height || 0];
-const ready = () => st.screen === "image" ? !!picture : vid.readyState >= 2 && vid.videoWidth > 0;
+const ready = () => st.screen === "image" ? !!picture : nat.on && st.screen === "camera" ? nat.live : vid.readyState >= 2 && vid.videoWidth > 0;
 const mirrored = () => st.screen === "camera" && st.facing !== "environment" && st.mirror;
 function framing(plain) { const [w, h] = dims(src()); let a = w / h; const want = SHAPES[st.aspect][1] || a;
   let cw = 1, ch = 1; if (want < a) cw = want / a; else ch = a / want; let x = (1 - cw) / 2; let y = (1 - ch) / 2; if (!plain) { const z = digital(), w0 = cw, h0 = ch; cw /= z; ch /= z; x += (w0 - cw) / 2 * (1 + st.pan[0]); y += (h0 - ch) / 2 * (1 + st.pan[1]); } return { aspect: want, crop: mirrored() ? [x + cw, y, -cw, ch] : [x, y, cw, ch] }; }
@@ -81,7 +81,7 @@ const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; retu
 const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 const isExplicit24 = () => ((st.screen === "camera" && st.mode === "video") || (rec && !rec.file)) && st.fps === 24;
-const nativeLive = () => st.screen === "camera" && ready() && !rec && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
+const nativeLive = () => !nat.on && st.screen === "camera" && ready() && !rec && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
 let rawCamOn = false;
 function syncRawCam() {
   const on = nativeLive();
@@ -99,8 +99,9 @@ function syncRawCam() {
   return on;
 }
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = (st.sizes[fx.id] ?? 50) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
-function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
-  return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
+const paint = (o = {}) => eng.render(paintArgs(o));
+function paintArgs(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
+  return { fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }; }
 
 let last = 0, camFps = 30, camSuspended = false;
 /* Preview size governor. Shrinks the preview only when this phone can't draw as fast as its camera really delivers.
@@ -158,6 +159,7 @@ function tick(now) {
   if (!moving && !_dirty && !animated && !queue.length && !pendingThumb) return;
   rafId = requestAnimationFrame(tick);
   if (!ready()) return;
+  if (nat.on && st.screen === "camera") return nat.tick(now);
   govern(now); checkCount();
   const busy = now - touched < 300;
   // On 60/90/120Hz phones with a 30fps camera, don't re-shade a duplicate video frame. Moving grain and
@@ -216,7 +218,8 @@ function fit() {
   if (!stageW || !stageH) { const r = $("stage").getBoundingClientRect(); stageW = r.width; stageH = r.height; }
   if (!stageW || !stageH) return;
   let a = 0;
-  if (rawCamOn && ready()) a = framing().aspect;
+  if (nat.on && st.screen === "camera") a = nat.aspect;
+  else if (rawCamOn && ready()) a = framing().aspect;
   else if (view.width && view.height) a = view.width / view.height;
   if (!a) return;
   const key = `${stageW | 0}x${stageH | 0}:${Math.round(a * 1000)}:${rawCamOn ? 1 : 0}`;
@@ -423,11 +426,11 @@ async function openCamera(device) {
   clearSource(); const mine = token, op = ++camOp; openingCam = true; go("camera"); view.style.visibility = "hidden"; noCam(""); toast("Starting camera…", 0);
   if (!navigator.mediaDevices?.getUserMedia) { if (op === camOp) openingCam = false; toast(""); return noCam("The camera only works on a secure (https) address."); }
   const size = baseConstraints();
-  try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
+  try { const s = await nat.open(size) || await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
     stream = s; camSuspended = false; resetFeed(); const t = s.getVideoTracks()[0], set = t.getSettings(); camFps = set.frameRate || 30; st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
     t.onended = () => { if (mine === token && st.screen === "camera" && !document.hidden && !rec) openCamera(); };
-    vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
+    if (nat.on) syncVidSpecUI(); else { vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); } if (mine !== token) return;
     armVideoWatch(); fed = [];
     toast(""); view.style.visibility = ""; levFresh = dirty = true; camReady(t); setTimeout(() => mine === token && refreshThumbs(true), 700);
     hasHwTorch = !!t.getCapabilities?.().torch;
@@ -435,7 +438,7 @@ async function openCamera(device) {
     $("torch").hidden = !hasHwTorch && !useScreenFlash;
     $("torch").setAttribute("aria-label", useScreenFlash ? "Screen flash" : "Flashlight");
     $("torch").setAttribute("aria-pressed", useScreenFlash ? st.screenFlash : false);
-    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); $("flip").style.visibility = cams.length > 1 ? "" : "hidden";
+    const cams = nat.on ? nat.cameras : (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput").length; $("flip").style.visibility = cams > 1 ? "" : "hidden";
     if (st.mode === "video") startMic();
   } catch (e) { if (mine !== token) return; clearSource(); toast("");
     noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); }
@@ -460,7 +463,7 @@ $("timer").onclick = () => { st.timer = TIMERS[(TIMERS.indexOf(st.timer) + 1) % 
 async function startMic() {
   if (st.mode !== "video" || st.screen !== "camera" || mic) return;
   try {
-    const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+    const m = nat.on ? await nat.mic() : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
     if (mic || st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop());
     mic = m;
   } catch {
@@ -544,6 +547,9 @@ async function snapCanvas(longSize) {
   sfx.shutter();
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
   const c = document.createElement("canvas");
+  if (nat.on && st.screen === "camera") {
+    try { const shot = await nat.photo(longSize); dirty = true; return shot; } finally { if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120); }
+  }
   // Direct native capture for untouched Original camera: bypasses WebGL sRGB conversion completely
   if (st.screen === "camera" && st.fx === FX[0] && untouched()) {
     const [vw, vh] = dims(vid), cr = framing().crop;
@@ -566,7 +572,7 @@ let snapping = false;
 async function photo() { if (snapping || !ready()) return; snapping = true;
   try {
     const s = src(), [w, h] = dims(s);
-    const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : st.photoMax);
+    const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
     freeCanvas(c);
     if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
@@ -623,17 +629,19 @@ $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else 
 let starting = false;
 async function record(file) {
   if (starting || rec) return;
-  const type = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-  if (!type || !view.captureStream) return toast("This browser can't record video. Update it, or try Chrome or Safari.");
+  const native = nat.on && !file, type = native ? "video/mp4" : ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type || (!native && !view.captureStream)) return toast("This browser can't record video. Update it, or try Chrome or Safari.");
   starting = true; const mine = token; let r, s;
   try { if (file) { await wire(); vid.pause(); vid.loop = false; if (vid.currentTime > 0) { const p = new Promise(k => vid.addEventListener("seeked", k, { once: true })); vid.currentTime = 0; await Promise.race([p, wait(3000)]); } if (mine !== token) return; }
     const recAspect = framing().aspect;
     const recFps = file ? 30 : st.fps;
     const recLong = file ? st.long : Math.min(st.vidRes === 720 ? 1280 : 1920, Math.round(st.vidRes * Math.max(recAspect, 1 / recAspect)));
     // no rate for the camera: the picture is already paced, and a second timer beating against it would drop frames
-    eng.upload(src()); paint({ long: recLong }); s = file || iOS ? view.captureStream(recFps) : view.captureStream(); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
-    const bps = Math.round(Math.min(14e6, Math.max(3.5e6, view.width * view.height * (recFps >= 60 ? 7.5 : 4.5))));
-    r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
+    const size = native ? nat.spec(paintArgs({ long: recLong })) : null;
+    if (!native) { eng.upload(src()); paint({ long: recLong }); s = file || iOS ? view.captureStream(recFps) : view.captureStream(); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone())); }
+    const [rw, rh] = native ? [size.W, size.H] : [view.width, view.height];
+    const bps = Math.round(Math.min(14e6, Math.max(3.5e6, rw * rh * (recFps >= 60 ? 7.5 : 4.5))));
+    r = native ? nat.recorder({ width: rw, height: rh, fps: Math.min(st.fps, nat.maxFps), bitrate: bps, audio: !!mic }) : new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [rw, rh]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
     r.onstop = () => { rec = null; syncRawCam(); dirty = true; s?.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
@@ -696,6 +704,7 @@ function resumeApp() {
       openCamera();
       return;
     }
+    if (nat.on) { dirty = true; return; }
     armVideoWatch(); fed = [];
     vid.play().catch(() => openCamera());
   }
@@ -1012,11 +1021,13 @@ function openExternal(u) {
     window.open(u, "_blank", "noopener");
   }
 }
+// what the camera will really run at: some phones give apps no more than 30
+const shownFps = () => nat.on ? Math.min(st.fps, nat.maxFps) : st.fps;
 function syncVidSpecUI() {
   $("qPill").textContent = st.vidRes + "P";
   $("qPill").setAttribute("aria-label", `Video quality: ${st.vidRes}p`);
-  $("fpsPill").textContent = st.fps + "FPS";
-  $("fpsPill").setAttribute("aria-label", `Framerate: ${st.fps} fps`);
+  $("fpsPill").textContent = shownFps() + "FPS";
+  $("fpsPill").setAttribute("aria-label", `Framerate: ${shownFps()} fps`);
   document.querySelectorAll("#setVidRes button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.vres === st.vidRes));
   document.querySelectorAll("#setFps button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.fps === st.fps));
 }
@@ -1041,7 +1052,7 @@ function setFps(v) {
 }
 syncVidSpecUI();
 $("qPill").onclick = () => { if (rec) return; sfx.click(); setVidRes(st.vidRes === 1080 ? 720 : 1080); toast(`Video quality: ${st.vidRes}p`, 1400); };
-$("fpsPill").onclick = () => { if (rec) return; sfx.click(); setFps(st.fps === 60 ? 24 : 60); toast(`Framerate: ${st.fps} fps`, 1400); };
+$("fpsPill").onclick = () => { if (rec) return; sfx.click(); setFps(st.fps === 60 ? 24 : 60); toast(`Framerate: ${shownFps()} fps`, 1400); };
 function syncSettingsUI() {
   $("setSfx").checked = sfx.on;
   $("setHaptics").checked = sfx.haptics;
@@ -1055,7 +1066,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
   syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
-  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}`;
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps` : ""}`;
   $("setReset").textContent = "Reset all settings";
 }
 $("setBtn").onclick = () => {
@@ -1317,5 +1328,5 @@ function maybeShowWhatsNew() {
   openWhatsNew(entries, current, entries.length > 1 ? `What's new (${entries.length} updates)` : "What's new");
 }
 
-function boot() { try { eng = new Engine(view); view.addEventListener("webglcontextrestored", () => { fed = []; levFresh = true; fitKey = ""; refreshThumbs(true); dirty = true; }); measureStage(); wakeTick(); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
+function boot() { try { eng = new Engine(view); if (nat.ok) eng.keep = nat.keep; view.addEventListener("webglcontextrestored", () => { fed = []; levFresh = true; fitKey = ""; refreshThumbs(true); dirty = true; }); measureStage(); wakeTick(); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

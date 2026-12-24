@@ -13,6 +13,7 @@ const files = [
   "packs.js",
   "build-info.js",
   "sfx.js",
+  "native.js",
   "app.js",
   "mp4.js",
   "gallery.js",

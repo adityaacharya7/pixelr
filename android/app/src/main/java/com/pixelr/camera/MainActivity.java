@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaSaverPlugin.class);
+        registerPlugin(NativeCameraPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep viewfinder screen awake while Pixelr is in the foreground
