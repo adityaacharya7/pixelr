@@ -61,6 +61,12 @@ jobs:
 
   emulator:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, looks1, looks2]
+    env:
+      PART: ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

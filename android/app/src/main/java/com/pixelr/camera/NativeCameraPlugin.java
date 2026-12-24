@@ -140,6 +140,9 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         engine = new NativeEngine(view, new Handler(frameThread.getLooper()), this);
         view.setRenderer(engine);
         view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        // the launch theme gives every view a solid background, and on this one it would be painted over the picture
+        Log.i(TAG, "VIEW theme background " + view.getBackground());
+        view.setBackground(null);
         ViewGroup parent = (ViewGroup) bridge.getWebView().getParent();
         parent.addView(view, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);

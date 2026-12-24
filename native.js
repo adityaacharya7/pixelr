@@ -79,8 +79,11 @@ const nat = (() => {
   const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60) });
   async function start(want) {
     lastSpec = ""; N.live = false; sentCtl = {}; cfg = JSON.stringify(want);
-    const seen = new Promise((ok, no) => { firstFrame = ok; setTimeout(() => no(Error("no picture from the camera")), 6000); }); seen.catch(() => { });
-    N.info = await P.open(want); N.maxFps = N.info.maxFps; N.cameras = N.info.cameras; await seen; firstFrame = null;
+    let late; const seen = new Promise((ok, no) => { firstFrame = ok; late = no; });
+    N.info = await P.open(want); N.maxFps = N.info.maxFps; N.cameras = N.info.cameras;
+    // counted from here, so answering the permission question slowly doesn't look like a broken camera
+    const timer = setTimeout(() => late(Error("no picture from the camera")), 6000);
+    try { await seen; } finally { clearTimeout(timer); } firstFrame = null;
   }
 
   // looks like the browser's own camera track, so zoom, focus, torch and the Pro controls work unchanged
