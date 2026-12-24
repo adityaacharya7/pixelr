@@ -218,6 +218,7 @@ class Engine {
     const gl = this.gl; this.progs = {}; this.pr = null; this.bufs = {}; this.atlases = new Map();
     this.blocks = this.blockLut = this.emoji = this.emojiLut = null;
     this.srcW = this.srcH = 0;
+    this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
     this.tb = null; this.tbArr = null;
     this._dateAt = -1e9; this._day = 1; this._mon = 1; this._yr = 26;
     gl.bindVertexArray(gl.createVertexArray());
@@ -299,17 +300,22 @@ o=vec4(clamp(c,0.,1.),1);}`);
     if (fx.snap === "block") c = ch = c >= 12 ? 16 * Math.round(c / 16) : 8;
     else if (fx.snap === "cell") c = ch = Math.max(2, Math.round(c));
     else if (fx.snap === "text") { c = Math.max(6, Math.round(c)); ch = Math.round(c * 1.64); }
-    if (!fixed) { if (fx.snap) { W = cols * c; H = Math.max(1, Math.round(W / aspect / ch)) * ch; } W = Math.round(W); H = Math.round(H); W += W % 2; H += H % 2; }
+    if (!fixed) { if (fx.snap) { W = cols * c; H = Math.max(1, Math.round(W / aspect / ch)) * ch; } W = Math.round(W); H = Math.round(H); if (W > this.maxTex || H > this.maxTex) { const s = this.maxTex / Math.max(W, H); W = Math.floor(W * s); H = Math.floor(H * s); } W = Math.max(2, W + (W % 2)); H = Math.max(2, H + (H % 2)); }
     return { W, H, c, ch };
   }
   /* 48x48 sample of the uploaded picture. Without sync it returns the previous sample, so drawing never waits. */
   probe(x, y, w, h, sync) { const gl = this.gl, q = this.pr ??= { f: gl.createFramebuffer(), b: gl.createBuffer(), d: new Uint8Array(9216), s: null, ok: false }; let got = null;
-    if (q.s) { if (gl.getSyncParameter(q.s, gl.SYNC_STATUS) === gl.SIGNALED) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, q.d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteSync(q.s); q.s = null; got = q.d; } else if (!sync) return null; }
+    if (q.s) {
+      if (gl.getSyncParameter(q.s, gl.SYNC_STATUS) === gl.SIGNALED) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, q.d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteSync(q.s); q.s = null; got = q.d; }
+      else if (!sync) return null;
+      else { gl.deleteSync(q.s); q.s = null; }
+    }
     const to = this.buffer("pr", 48, 48, false); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q.f); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.srcTex, 0); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.f);
     gl.blitFramebuffer(x, y, x + w, y + h, 0, 0, 48, 48, gl.COLOR_BUFFER_BIT, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, to.f);
     if (sync) { gl.readPixels(0, 0, 48, 48, gl.RGBA, gl.UNSIGNED_BYTE, q.d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return q.d; }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); if (!q.ok) { gl.bufferData(gl.PIXEL_PACK_BUFFER, 9216, gl.STREAM_READ); q.ok = true; } gl.readPixels(0, 0, 48, 48, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); q.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return got; }
   upload(source) { const gl = this.gl, sw = source.videoWidth || source.width || 0, sh = source.videoHeight || source.height || 0;
+    if (!sw || !sh) return;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
     // iOS WebKit has color/stale-frame quirks with texSubImage2D on HTMLVideoElement; always use texImage2D there
     const useSub = sw > 0 && sw === this.srcW && sh === this.srcH && !(typeof iOS !== "undefined" && iOS && source instanceof HTMLVideoElement);

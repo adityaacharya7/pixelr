@@ -77,22 +77,35 @@ async function galDraw() { try { items = await galList(); } catch (e) { console.
     if (v) { const s = document.createElement("i"); icon(s, "play"); b.append(s); } b.onclick = () => picked ? galPick(i, b) : galOpen(n); return b; }));
   $("galEmpty").hidden = items.length > 0; $("galSelect").hidden = !items.length; galBar(); }
 function galBar() { const n = picked?.size || 0; $("galSelect").textContent = picked ? "Cancel" : "Select"; $("galActs").hidden = !picked; $("gal").classList.toggle("picking", !!picked); $("galTitle").textContent = !picked ? "Your pix" : n ? `${n} selected` : "Select pix";
-  $("galShare").disabled = $("galDel").disabled = !n; $("galDel").textContent = "Delete"; $("galShare").textContent = iOS ? "Save or share" : "Share"; $("galShare").hidden = !navigator.canShare; $("galSave").hidden = iOS; $("galSave").disabled = !n; }
+  const canMultiShare = !!navigator.canShare;
+  $("galDel").disabled = !n;
+  $("galShare").disabled = !n || (!canMultiShare && nativeApp && n > 1);
+  $("galDel").textContent = "Delete"; $("galShare").textContent = iOS ? "Save or share" : "Share"; $("galShare").hidden = !canMultiShare && !nativeApp; $("galSave").hidden = iOS; $("galSave").disabled = !n; }
 // files start loading as you select them, and Save/Share await any still in flight
 function galPick(i, b) { if (picked.has(i.id)) picked.delete(i.id); else picked.set(i.id, galFile(i).catch(() => null)); b.setAttribute("aria-pressed", picked.has(i.id)); galBar(); }
 async function galFiles() { return (await Promise.all([...picked.values()])).filter(Boolean); }
-async function galOpen(n) { const i = items[n]; try { show(await galFile(i), i.name, i, n); } catch (e) { console.warn(e); toast("That one couldn't be opened."); } }
+let galOpenSeq = 0;
+function cancelGalOpen() { galOpenSeq++; }
+async function galOpen(n) { const i = items[n]; if (!i) return; const seq = ++galOpenSeq; try { const f = await galFile(i); if (seq !== galOpenSeq) return; show(f, i.name, i, n); } catch (e) { if (seq !== galOpenSeq) return; console.warn(e); toast("That one couldn't be opened."); } }
 function galStop() { picked = null; for (const b of $("galGrid").children) b.removeAttribute("aria-pressed"); galBar(); }
 
-$("galBtn").onclick = async () => { if (rec) return; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); syncVolumeShutter(); $("galGrid").scrollTop = 0; };
-$("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { galStop(); urls.forEach(u => URL.revokeObjectURL(u)); urls = []; $("galGrid").replaceChildren(); syncVolumeShutter(); dirty = true; };
+$("galBtn").onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.pop(); picked = null; await galDraw(); $("gal").showModal(); syncVolumeShutter(); $("galGrid").scrollTop = 0; };
+$("galClose").onclick = () => { sfx.click(); $("gal").close(); }; $("gal").onclose = () => { cancelGalOpen(); galStop(); urls.forEach(u => URL.revokeObjectURL(u)); urls = []; $("galGrid").replaceChildren(); syncVolumeShutter(); dirty = true; };
 $("galSelect").onclick = () => { sfx.click(); if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
-$("galShare").onclick = async () => { $("galShare").disabled = true; const files = await galFiles(); $("galShare").disabled = !(picked?.size); if (!files.length) return $("galNote").textContent = "Couldn't load the selected files."; if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos."; try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; } };
+$("galShare").onclick = async () => {
+  $("galShare").disabled = true; const files = await galFiles(); $("galShare").disabled = !(picked?.size);
+  if (!files.length) return $("galNote").textContent = "Couldn't load the selected files.";
+  if (nativeApp && files.length === 1) {
+    try { if (await nativeTransfer(files[0], "share")) { galStop(); return; } } catch (e) { console.warn(e); $("galNote").textContent = "Sharing didn't open. Try saving instead."; return; }
+  }
+  if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos.";
+  try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; }
+};
 $("galSave").onclick = async () => { $("galSave").disabled = true; const files = await galFiles(); galStop(); let failed = 0; for (const x of files) { if (!await saveFile(x)) failed++; await wait(250); } if (failed) $("galNote").textContent = `${failed} item${failed > 1 ? "s" : ""} couldn't be saved. Check storage permissions.`; };
 $("galDel").onclick = async () => { const b = $("galDel"), n = picked.size; if (!b.textContent.startsWith("Tap")) return b.textContent = `Tap again to delete ${n}`; await galDrop([...picked.keys()]); picked = null; await galDraw(); };
 
 /* delete, and swipe between pix, on the viewing screen */
-$("rDel").onclick = async () => { const b = $("rDel"); if (!b.textContent.startsWith("Tap")) return b.textContent = "Tap again to delete"; await galDrop([shown.item.id]); $("result").close(); await galDraw(); };
+$("rDel").onclick = async () => { const b = $("rDel"); if (!b.textContent.startsWith("Tap")) return b.textContent = "Tap again to delete"; await galDrop([shown.item.id]); $("result").close(); if ($("gal").open) await galDraw(); else galList().then(l => galFace(l[0])).catch(() => { }); };
 let sx = null; $("shot").addEventListener("pointerdown", e => { sx = [e.clientX, e.clientY]; });
 $("shot").addEventListener("pointerup", e => { if (!sx || shown.at < 0) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; const n = shown.at + (dx < 0 ? 1 : -1); if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && items[n]) galOpen(n); });
 addEventListener("keydown", e => { if (!$("result").open || shown.at < 0 || e.target.closest("input,textarea,[contenteditable]")) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });

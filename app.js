@@ -80,7 +80,8 @@ function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100] }; };
 const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
-const nativeLive = () => st.screen === "camera" && ready() && !rec && (st.peek || (st.fx === FX[0] && untouched()));
+const isExplicit24 = () => ((st.screen === "camera" && st.mode === "video") || (rec && !rec.file)) && st.fps === 24;
+const nativeLive = () => st.screen === "camera" && ready() && !rec && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
 let rawCamOn = false;
 function syncRawCam() {
   const on = nativeLive();
@@ -101,7 +102,7 @@ function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = 
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
   return eng.render({ fx, look: fx.look, cols: colsFor(fx), mix: o.thumb ? 1 : st.strength / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
-let last = 0, slow = 0, fast = 0, camSuspended = false;
+let last = 0, lastDraw = 0, slow = 0, fast = 0, camFps = 30, camSuspended = false;
 // send a frame to the graphics chip only when there is a new one
 let newFrame = true, fed = [], touched = 0, watchGen = 0; const watch = "requestVideoFrameCallback" in vid;
 function armVideoWatch() {
@@ -122,7 +123,7 @@ function tick(now) {
   if (!moving && !_dirty && !animated && !queue.length && !pendingThumb) return;
   rafId = requestAnimationFrame(tick);
   if (!ready()) return;
-  const gap = now - last, busy = now - touched < 300;
+  const gap = now - lastDraw, busy = now - touched < 300;
   // On 60/90/120Hz phones with a 30fps camera, don't re-shade a duplicate video frame
   const needDraw = _dirty || animated || (moving && (!watch || newFrame));
   if (!needDraw) {
@@ -130,18 +131,25 @@ function tick(now) {
     if (rec) recTick();
     return;
   }
-  const vidMode = (st.screen === "camera" && st.mode === "video") || (rec && !rec.file);
-  const minGap = busy ? 13 : vidMode ? (st.fps === 24 ? 38 : (watch && newFrame ? (lowEnd ? 16 : 13) : 15)) : (watch && newFrame ? (lowEnd ? 25 : 20) : 30);
-  if (gap < minGap) return;
+  const explicit24 = isExplicit24();
+  // True 60fps everywhere by default (never drop a fresh camera frame); exact 24.0fps cadence (3:2 pulldown on 60Hz) only when explicitly selected in Video mode
+  if (explicit24) {
+    if (now - last < 33.3) return;
+    last = (now - last > 84) ? now : last + 41.667;
+  } else {
+    const minGap = (watch && newFrame) ? 0 : 14;
+    if (now - last < minGap) return;
+    last = now;
+  }
   const t0 = performance.now();
-  last = now;
+  lastDraw = now;
   try {
     const isRaw = syncRawCam();
     if (isRaw) {
       fit();
       _dirty = false;
       const needThumb = !busy && (pendingThumb || queue.length);
-      const needPro = st.mode === "pro" && (frames % (lowEnd ? 10 : 6) === 0 || levFresh);
+      const needPro = st.mode === "pro" && (frames % 18 === 0 || levFresh);
       if (needThumb || needPro) {
         feed();
         if (needPro) levels();
@@ -150,7 +158,7 @@ function tick(now) {
       frames++;
     } else {
       feed();
-      const levEvery = lowEnd ? 10 : 6;
+      const levEvery = explicit24 ? 8 : 18;
       if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) {
         if (st.screen === "image" ? levFresh : frames % levEvery === 0 || levFresh) levels();
       }
@@ -158,21 +166,26 @@ function tick(now) {
       paint();
       fit();
       _dirty = false;
-      if (!busy) thumbs();
+      if (!busy && (pendingThumb || (queue.length && frames % 2 === 0))) thumbs();
       if (rec) recTick();
     }
   } catch (e) { console.error(e); }
-  // Bidirectional adaptive preview resolution: drops quickly on heavy shaders, recovers on light ones
-  if (moving && !rec && !busy) {
+  // Sensor-aware adaptive preview scaling: targets 60fps on 60fps cameras without falsely downscaling 30fps cameras
+  if (moving && !rec && !busy && !rawCamOn) {
     const dt = performance.now() - t0;
     const cap = previewMax();
-    const slowGap = (vidMode && st.fps === 24) ? 62 : 44;
-    if ((gap > slowGap && gap < 400) || dt > 22) {
+    const targetFps = explicit24 ? 24 : Math.max(24, Math.min(60, camFps || 30));
+    const targetMs = 1000 / targetFps;
+    const slowGap = targetMs * 1.45;
+    const slowDt = targetFps >= 48 ? 11 : 20;
+    const fastGap = targetMs * 1.15;
+    const fastDt = targetFps >= 48 ? 7 : 12;
+    if ((gap > slowGap && gap < 400) || dt > slowDt) {
       slow++; fast = 0;
-      if (slow > 10 && st.long > 480) { st.long = Math.max(480, Math.round(st.long * .8)); slow = 0; }
-    } else if (gap <= (vidMode && st.fps === 24 ? 50 : 36) && dt < 12) {
+      if (slow > 8 && st.long > 420) { st.long = Math.max(420, Math.round(st.long * .82)); slow = 0; }
+    } else if (gap <= fastGap && dt < fastDt) {
       slow = Math.max(0, slow - .5); fast++;
-      if (fast > 45 && st.long < cap) { st.long = Math.min(cap, Math.round(st.long * 1.12)); fast = 0; }
+      if (fast > 60 && st.long < cap) { st.long = Math.min(cap, Math.round(st.long * 1.1)); fast = 0; }
     }
   }
 }
@@ -384,7 +397,7 @@ function baseConstraints() {
   const isVid = st.mode === "video";
   return isVid
     ? { width: { ideal: st.vidRes === 720 ? 1280 : 1920 }, height: { ideal: st.vidRes === 720 ? 720 : 1080 }, frameRate: { ideal: st.fps } }
-    : { width: { ideal: 1920 }, height: { ideal: 1440 } };
+    : { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 60 } };
 }
 async function openCamera(device) {
   if (rec) return;
@@ -393,7 +406,7 @@ async function openCamera(device) {
   const size = baseConstraints();
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
+    stream = s; camSuspended = false; st.long = previewMax(); slow = fast = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); camFps = set.frameRate || 30; st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
     t.onended = () => { if (mine === token && st.screen === "camera" && !document.hidden && !rec) openCamera(); };
     vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
     armVideoWatch(); fed = [];
@@ -435,8 +448,8 @@ async function startMic() {
     toast("Microphone is off, so videos will have no sound.");
   }
 }
-document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : "Take a pix"); showAdj(st.mode === "pro");
-  applyFps();
+document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : "Take a pix"); showAdj(st.mode === "pro");
+  applyFps(); syncRawCam(); dirty = true;
   if (st.mode !== "video") return stopMic(); startMic(); });
 
 /* ---------- open a file ---------- */
@@ -468,7 +481,7 @@ async function load(f) {
     if (mine !== token) return false;
     if (!vid.videoWidth) throw 0;
     go("video"); view.style.visibility = "";
-    await vid.play().catch(() => { }); playIcon();
+    await vid.play().catch(() => { }); armVideoWatch(); fed = []; playIcon();
     return true;
   };
   try {
@@ -540,7 +553,7 @@ async function photo() { if (snapping || !ready()) return; snapping = true;
     if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
   } finally { snapping = false; } }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
-async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
+async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel && !document.hidden && !anyDialogOpen(); i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel && !document.hidden && !anyDialogOpen(); }
 async function booth() {
   if (snapping || counting || !ready()) return;
   snapping = true;
@@ -593,16 +606,16 @@ async function record(file) {
   if (starting || rec) return;
   const type = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type || !view.captureStream) return toast("This browser can't record video. Update it, or try Chrome or Safari.");
-  starting = true; const mine = token; let r;
+  starting = true; const mine = token; let r, s;
   try { if (file) { await wire(); vid.pause(); vid.loop = false; if (vid.currentTime > 0) { const p = new Promise(k => vid.addEventListener("seeked", k, { once: true })); vid.currentTime = 0; await Promise.race([p, wait(3000)]); } if (mine !== token) return; }
     const recAspect = framing().aspect;
     const recFps = file ? 30 : st.fps;
     const recLong = file ? st.long : Math.min(st.vidRes === 720 ? 1280 : 1920, Math.round(st.vidRes * Math.max(recAspect, 1 / recAspect)));
-    eng.upload(src()); paint({ long: recLong }); const s = view.captureStream(recFps); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
+    eng.upload(src()); paint({ long: recLong }); s = view.captureStream(recFps); (file ? tap.stream : mic)?.getAudioTracks().forEach(t => s.addTrack(t.clone()));
     const bps = Math.round(Math.min(14e6, Math.max(3.5e6, view.width * view.height * (recFps >= 60 ? 7.5 : 4.5))));
     r = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [view.width, view.height]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; syncRawCam(); dirty = true; s.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
+    r.onstop = () => { rec = null; syncRawCam(); dirty = true; s?.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
       const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
@@ -612,7 +625,7 @@ async function record(file) {
     if (!file && typeof r.pause === "function") { $("recPause").hidden = false; icon($("recPause"), "pause"); $("recPause").setAttribute("aria-label", "Pause recording"); }
     navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
-  } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { rec = null; vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
+  } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { s?.getTracks().forEach(t => t.stop()); rec = null; syncRawCam(); vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
 $("recPause").onclick = () => {
   if (!rec || rec.file) return;
   sfx.click();
@@ -807,23 +820,28 @@ function queueReframe(blob, mine, name) {
   };
   reframeT = setTimeout(() => { if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 }); else run(); }, 900);
 }
+let wmPending = null;
 async function renderOut() {
   if (!origBlob || origBlob.type.startsWith("video")) return;
   const seq = ++wmSeq, expectedBlob = origBlob, expectedName = origName, expectedTime = origTime;
   const useWm = wmFrame !== "none";
-  if (!origBmp && useWm) {
-    const bmp = await createImageBitmap(expectedBlob).catch(() => null);
-    if (seq !== wmSeq || origBlob !== expectedBlob) { bmp?.close(); return; }
-    origBmp = bmp;
-  }
-  const activeBlob = useWm ? await stampWatermark(expectedBlob, expectedTime, wmFrame) : expectedBlob;
-  if (seq !== wmSeq || origBlob !== expectedBlob) return;
-  if (outUrl) URL.revokeObjectURL(outUrl);
-  out = new File([activeBlob], expectedName, { type: activeBlob.type });
-  outUrl = URL.createObjectURL(activeBlob);
-  const img = $("shot").querySelector("img");
-  if (img) img.src = outUrl;
-  queueReframe(activeBlob, out, expectedName);
+  const job = (async () => {
+    if (!origBmp && useWm) {
+      const bmp = await createImageBitmap(expectedBlob).catch(() => null);
+      if (seq !== wmSeq || origBlob !== expectedBlob) { bmp?.close(); return; }
+      origBmp = bmp;
+    }
+    const activeBlob = useWm ? await stampWatermark(expectedBlob, expectedTime, wmFrame) : expectedBlob;
+    if (seq !== wmSeq || origBlob !== expectedBlob) return;
+    if (outUrl) URL.revokeObjectURL(outUrl);
+    out = new File([activeBlob], expectedName, { type: activeBlob.type });
+    outUrl = URL.createObjectURL(activeBlob);
+    const img = $("shot").querySelector("img");
+    if (img) img.src = outUrl;
+    queueReframe(activeBlob, out, expectedName);
+  })();
+  wmPending = job;
+  try { await job; } finally { if (wmPending === job) wmPending = null; }
 }
 function saveWmPrefs() {
   try {
@@ -894,12 +912,17 @@ async function nativeTransfer(file, action) {
 }
 async function nativeSave(file) { return nativeTransfer(file, "save"); }
 async function download() {
+  if (wmPending) await wmPending;
+  if (!out) return;
   try {
     if (await nativeSave(out)) { sfx.pop(); $("saveHint").textContent = "Saved to your Gallery (Pixelr album)."; return; }
   } catch (e) { console.warn(e); $("saveHint").textContent = "Couldn't save to Gallery. Try again."; return; }
   const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads.";
 }
-async function share(f = out) {
+async function share(f) {
+  if (!f && wmPending) await wmPending;
+  f = f || out;
+  if (!f) return;
   if (nativeApp && f) {
     try {
       if (await nativeTransfer(f, "share")) return;
@@ -921,10 +944,10 @@ function show(blob, name, item = null, at = -1) { wmSeq++; if (outUrl) URL.revok
   $("rAlt").textContent = "Download"; $("rAlt").onclick = download; $("rAlt").hidden = !viaShare; $("sharebox").hidden = !can;
   if (!video && wmFrame !== "none") renderOut();
   else if (!video) queueReframe(blob, mine, name);
-  $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { $("saveHint").textContent = hint; if (!video && kind && !ready2[kind] && out) ready2[kind] = await reframe(out, 1080, kind === "story" ? 1920 : 1350, origName).catch(() => null); share((!video && ready2[kind]) || out); }; return b; }));
+  $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { $("saveHint").textContent = hint; if (wmPending) await wmPending; if (!video && kind && !ready2[kind] && out) ready2[kind] = await reframe(out, 1080, kind === "story" ? 1920 : 1350, origName).catch(() => null); share((!video && ready2[kind]) || out); }; return b; }));
   $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); syncVolumeShutter(); }
 $("rBack").onclick = () => $("result").close();
-$("result").onclose = () => { wmSeq++; clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; syncVolumeShutter(); if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
+$("result").onclose = () => { wmSeq++; wmPending = null; if (typeof cancelGalOpen === "function") cancelGalOpen(); clearTimeout(reframeT); origBlob = null; if (origBmp) { origBmp.close(); origBmp = null; } $("shot").replaceChildren(); if (outUrl) URL.revokeObjectURL(outUrl); out = outUrl = null; syncVolumeShutter(); if (st.screen !== "image") vid.play().then(playIcon, playIcon); dirty = true; };
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";
@@ -979,7 +1002,10 @@ function syncVidSpecUI() {
 }
 function applyFps() {
   if (typeof camPush === "function" && hw.track) {
-    camPush().then(() => { fitKey = ""; fed = []; dirty = true; });
+    camPush().then(() => {
+      camFps = hw.track?.getSettings?.().frameRate || (st.mode === "video" ? st.fps : 30);
+      fitKey = ""; fed = []; dirty = true;
+    });
   }
 }
 function setVidRes(v) {
@@ -991,7 +1017,7 @@ function setVidRes(v) {
 function setFps(v) {
   if (![24, 60].includes(v)) return;
   st.fps = v; slow = fast = 0; try { localStorage.vidFps = v; } catch { }
-  applyFps(); syncVidSpecUI(); dirty = true;
+  applyFps(); syncVidSpecUI(); syncRawCam(); dirty = true;
 }
 syncVidSpecUI();
 $("qPill").onclick = () => { if (rec) return; sfx.click(); setVidRes(st.vidRes === 1080 ? 720 : 1080); toast(`Video quality: ${st.vidRes}p`, 1400); };
@@ -1128,6 +1154,15 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 19,
+    label: "v1.0.19",
+    items: [
+      ["Unlocked 60 fps live feed:", "Removed frame-drop throttling so 60 fps cameras stay crisp across Pix, Booth, Pro, and Video modes, with true 24.0 fps cadence only when explicitly chosen in Video mode."],
+      ["Sensor-aware adaptive scaling:", "Adaptive preview resolution now matches your actual camera sensor framerate (60 fps vs 30 fps) so 30 fps selfie cameras stay sharp while heavy filters stay fluid."],
+      ["Stability & race-condition fixes:", "Fixed instant Save/Share waiting for print frames, uploaded video frame watch, timer cancellation on dialog/mode switch, mic cleanup on failed recordings, Gallery swipe/delete leaks, and WebGL sync cleanup."]
+    ]
+  },
   {
     build: 18,
     label: "v1.0.18",
