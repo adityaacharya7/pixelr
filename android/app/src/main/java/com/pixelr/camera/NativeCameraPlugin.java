@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -195,16 +196,30 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         return best;
     }
 
+    /** The zoom of one frame. Newer phones state it; older ones only say which part of the sensor they used. */
+    private static float zoomIn(Rect part, Float ratio, Rect sensor) {
+        if (ratio != null) return ratio;
+        return part == null || sensor == null || part.width() <= 0 ? 1 : Math.max(1, sensor.width() / (float) part.width());
+    }
+
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static Rect sensor(CameraInfo info) {
+        try { return Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE); } catch (RuntimeException e) { Log.w(TAG, "sensor", e); return null; }
+    }
+
     /** Set on the use cases themselves, so changing the manual controls later doesn't drop it. Android advises against forcing both kinds: with eis on, the lens is left to the phone, unless the person turned it off. */
     @OptIn(markerClass = ExperimentalCamera2Interop.class)
-    private void steady(Preview.Builder preview, ImageCapture.Builder photo, boolean ois, boolean wantOis, int eis) {
+    private void steady(Preview.Builder preview, ImageCapture.Builder photo, boolean ois, boolean wantOis, int eis, Rect sensor) {
         int lens = wantOis ? CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON : CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF;
         if (ois && photo != null) new Camera2Interop.Extender<>(photo).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
         Camera2Interop.Extender<Preview> x = new Camera2Interop.Extender<>(preview);
         if (eis > 0) x.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eis);
         if (ois && (eis == 0 || !wantOis)) x.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
         x.setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback() {
+                @Override public void onCaptureStarted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, long time, long frame) { engine.lensAsked(time, zoomIn(q.get(CaptureRequest.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? q.get(CaptureRequest.CONTROL_ZOOM_RATIO) : null, sensor)); }
                 @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, @NonNull TotalCaptureResult r) {
+                    Long time = r.get(CaptureResult.SENSOR_TIMESTAMP);
+                    if (time != null) engine.lensWas(time, zoomIn(r.get(CaptureResult.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? r.get(CaptureResult.CONTROL_ZOOM_RATIO) : null, sensor));
                     Integer mode = r.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE);
                     if (ois && mode != null) steady = mode == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON ? 1 : 0;
                     Integer video = r.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE);
@@ -231,7 +246,8 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         steady = -1; eisOn = false;
         final int eis = videoSteadying(found.get(0));
         final boolean ois = hasSteadyLens(found.get(0));
-        steady(b, stillBuilder, ois, !Boolean.FALSE.equals(call.getBoolean("ois", true)), video && Boolean.TRUE.equals(call.getBoolean("steady", false)) ? eis : 0);
+        steady(b, stillBuilder, ois, !Boolean.FALSE.equals(call.getBoolean("ois", true)), video && Boolean.TRUE.equals(call.getBoolean("steady", false)) ? eis : 0, sensor(found.get(0)));
+        engine.lensReset();
         Preview preview = b.build();
         engine.paceTo = fps < 30 && range != null && range.getUpper() > fps + 1 ? fps : 0;
         final boolean isFront = front, both = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos).size() > 0 && CameraSelector.DEFAULT_BACK_CAMERA.filter(infos).size() > 0;
@@ -350,8 +366,8 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                     ZoomState z = c.getCameraInfo().getZoomState().getValue();
                     JSObject o = new JSObject(); if (z != null) o.put("zoom", z.getZoomRatio()); call.resolve(o);
                 };
-                if (d.has("zoom")) c.getCameraControl().setZoomRatio((float) d.getDouble("zoom")).addListener(done, ContextCompat.getMainExecutor(getContext()));
-                else done.run();
+                if (d.has("zoom")) c.getCameraControl().setZoomRatio((float) d.getDouble("zoom"));
+                done.run(); // the engine sees for itself when the lens gets there, so the next step needn't wait
             } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
         });
     }
@@ -400,7 +416,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     private NativeEngine.Spec spec(JSONObject o) throws JSONException {
         NativeEngine.Spec s = new NativeEngine.Spec();
         s.w = o.getInt("W"); s.h = o.getInt("H"); s.c = (float) o.getDouble("c"); s.ch = (float) o.getDouble("ch"); s.mix = (float) o.getDouble("mix");
-        s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
+        s.zoom = (float) o.optDouble("zoom", 1); s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
         s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect");
         s.fx = o.isNull("fx") ? null : o.getString("fx"); s.look = o.isNull("look") ? null : o.getString("look"); s.chars = o.isNull("chars") ? null : o.getString("chars");
         s.tiles = o.optBoolean("tiles"); s.flare = (float) o.optDouble("flare", 0);
@@ -441,6 +457,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             if (camera == null) { call.reject("camera closed"); return; }
             if (stills == null || Boolean.TRUE.equals(call.getBoolean("live", false))) { finish(call, s, null); return; }
             stills.setTargetRotation(turn());
+            ZoomState z = camera.getCameraInfo().getZoomState().getValue(); if (z != null) s.lens = z.getZoomRatio();
             AtomicBoolean once = new AtomicBoolean();
             // never leave the shutter hanging: use the live frame if the still doesn't come
             ui.postDelayed(() -> { if (once.compareAndSet(false, true)) { Log.w(TAG, "still timed out"); finish(call, s, null); } }, 4000);
@@ -464,6 +481,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     private void finish(PluginCall call, NativeEngine.Spec s, Bitmap still) {
         view.queueEvent(() -> {
             try {
+                if (still == null) s.lens = 0;
                 Bitmap done = engine.picture(s, still);
                 worker.execute(() -> {
                     ByteArrayOutputStream out = new ByteArrayOutputStream(); done.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 97), out); done.recycle();

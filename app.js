@@ -1222,7 +1222,7 @@ $("setReset").onclick = () => {
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
-  setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false }); syncAstro();
+  setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }); syncAstro();
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
@@ -1259,6 +1259,7 @@ const CHANGELOG = [
     items: [
       ["A real photo viewer:", "Pix in your gallery now open full screen. Pinch or double-tap to zoom, swipe between them, and use Share, Edit, Delete and More along the bottom. Tap the heart to keep favorites together."],
       ["Astro mode:", "Photograph the night sky with timed long exposures from 10 seconds to 10 minutes. Focus is locked at infinity, with manual ISO and shutter where your camera allows it, a Star trails option, and a red screen to protect your night vision."],
+      ["Smoother zoom on Android:", "Pinching no longer jumps in and snaps back, and zooming out is even."],
       ["Natural film grain:", "Grain and noise no longer slide toward the corner in videos and the live view. They now flicker in place, like real film."]
     ]
   },

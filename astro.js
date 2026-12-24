@@ -2,7 +2,7 @@
 /* Astro mode: focus locked at infinity, manual ISO and shutter where the camera allows them, and many frames added up over
    seconds or minutes. "Stars" averages them, which removes noise so faint stars can be brightened; "Star trails" keeps the
    brightest light each spot has seen. Loaded after extras.js; camera controls come from camera.js. */
-const sky = { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false }; // shutter in seconds; 0 means not chosen yet
+const sky = { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }; // shutter in seconds; 0 means not chosen yet
 try { const s = JSON.parse(localStorage.astro || "{}"); for (const k in sky) if (typeof s[k] === typeof sky[k]) sky[k] = s[k]; } catch { }
 const skyKeep = () => { try { localStorage.astro = JSON.stringify(sky); } catch { } };
 const astroOn = () => st.mode === "astro" && st.screen === "camera";
@@ -73,9 +73,13 @@ function drawSky() {
   row("Bright", [-1, 0, 1, 2], sky.ev, v => v > 0 ? "+" + v : v === 0 ? "Auto" : String(v), v => { sky.ev = v; levFresh = dirty = true; });
   row("Screen", [false, true], sky.red, v => v ? "Red light" : "Normal", v => { sky.red = v; body.classList.toggle("red-light", v); });
   $("skyRows").replaceChildren(...rows);
+  $("skySum").textContent = [sky.type === "stars" ? "Stars" : "Star trails", secsText(sky.secs), ...(can.manual ? [shutterText(skyShutter(can)) + " shutter", "ISO " + skyIso(can)] : [])].join(" · ");
+  $("skyFold").setAttribute("aria-expanded", sky.open); $("skyFold").setAttribute("aria-label", `Astro settings: ${$("skySum").textContent}`); $("skyRows").hidden = $("skyNote").hidden = !sky.open;
   $("skyNote").textContent = (can.infinity ? "Focus is locked at infinity." : "This camera focuses by itself.") + (can.manual ? "" : nativeApp ? " It doesn't allow manual ISO or shutter, so those are automatic." : " This browser sets ISO and shutter itself.");
   for (const b of $("skyRows").querySelectorAll('[aria-pressed="true"]')) { const g = b.parentNode; g.scrollLeft = b.offsetLeft - g.clientWidth / 2 + b.offsetWidth / 2; }
 }
+
+$("skyFold").onclick = () => { if (snapping) return; sfx.click(); sky.open = !sky.open; skyKeep(); drawSky(); };
 
 /* ---------- the shot ---------- */
 async function astroShot() {

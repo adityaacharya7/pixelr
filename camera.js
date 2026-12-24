@@ -12,6 +12,7 @@ async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again 
 // hw.zoom is where the lens really is, never where we asked it to go: digital() makes up the rest, so the picture follows
 // the fingers however slow the lens is. Frames already on their way still show the old lens, so let two go by first.
 async function lensAt(t, raw) { const z = Math.max(hw.zMin, Math.min(hw.zMax, raw / hw.unit)); if (Math.abs(z - hw.zoom) < .005) return;
+  if (nat.on) { hw.zoom = z; dirty = true; return; } // the Android app matches every frame to its lens itself
   const from = seen, until = performance.now() + 150; while (seen < from + 2 && performance.now() < until) await new Promise(r => setTimeout(r, 8));
   if (t === hw.track) { hw.zoom = z; dirty = true; } }
 function camSet(o) { for (const k in o) o[k] === undefined ? delete hw.cons[k] : hw.cons[k] = o[k]; return camPush(); }
@@ -36,12 +37,18 @@ const hasHwZoom = () => st.screen === "camera" && !!range("zoom") && hw.zMax > h
 const wide = () => st.screen === "camera" && hw.zMin < .95 ? hw.zMin : 0;
 const zMin = () => wide() || 1, zMax = () => st.screen === "camera" ? Math.max(10, Math.min(20, Math.round(hw.zMax))) : 10;
 const digital = () => Math.max(1, st.zoom / (st.screen === "camera" ? hw.zoom : 1));
-let zoomRun = 0, lastHwZoomSent = 0, lensT = 0, lensSentAt = 0;
+let zoomRun = 0, lastHwZoomSent = 0, lensT = 0, lensSentAt = 0, lensRaw = 1;
 // zooming in is shown digitally at once and the lens follows when the fingers settle; zooming out past the lens needs the lens now
 function moveLens(raw) {
   clearTimeout(lensT);
-  if (Math.abs(raw - lastHwZoomSent) < Math.max(range("zoom").step || .01, .02)) return;
   const send = () => { lensSentAt = performance.now(); lastHwZoomSent = raw; if (pro.zoom !== undefined) pro.zoom = raw; camSet({ zoom: raw }); };
+  if (nat.on) { // while zooming out, the lens goes a little wider than asked, so the picture can keep shrinking evenly between its steps
+    const send = v => { lensSentAt = performance.now(); lastHwZoomSent = v; if (pro.zoom !== undefined) pro.zoom = raw; camSet({ zoom: v }); };
+    const out = raw < lensRaw, ahead = +Math.max(range("zoom").min, raw >= 1 ? Math.max(1, raw * .8) : raw * .8).toFixed(4); lensRaw = raw;
+    if (out && ahead < lastHwZoomSent * .95 && performance.now() - lensSentAt > 60) send(ahead);
+    if (Math.abs(raw - lastHwZoomSent) > .01) lensT = setTimeout(send, 160, raw); return;
+  }
+  if (Math.abs(raw - lastHwZoomSent) < Math.max(range("zoom").step || .01, .02)) return;
   const wait = raw / hw.unit < hw.zoom - .005 ? 120 - (performance.now() - lensSentAt) : 140;
   if (wait <= 0) send(); else lensT = setTimeout(send, wait);
 }
@@ -67,7 +74,7 @@ function resetZoom() { zoomRun++; st.pan = [0, 0]; setZoom(1); }
 // hardware optical steps switch cleanly without intermediate constraint spam; digital-only smoothly eases
 function zoomTo(v) {
   const run = ++zoomRun, a = st.zoom, t0 = performance.now();
-  if (calm || (hasHwZoom() && v <= hw.zMax + .05 && a <= hw.zMax + .05)) return setZoom(v);
+  if (calm || (!nat.on && hasHwZoom() && v <= hw.zMax + .05 && a <= hw.zMax + .05)) return setZoom(v);
   const f = now => { if (run !== zoomRun) return; const t = Math.min(1, Math.max(0, (now - t0) / 180)); setZoom(a * (v / a) ** (1 - (1 - t) ** 3)); if (t < 1) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 }

@@ -28,7 +28,9 @@ const nat = (() => {
   // the same choices Engine.render() makes, written down for the native side
   N.spec = a => {
     const { W, H, c, ch } = eng.layout(a.fx, a.aspect, a.long, a.cols, a.fixed), plain = a.fx.code === FX[0].code && !a.look && !(a.flare > 0);
-    const s = { W, H, c, ch, crop: a.crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, flare: a.flare || 0, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
+    // the crop goes over without zoom: only the native side knows how far the lens had got in each frame
+    const z = digital(), q = a.crop, crop = [q[0] - q[2] * (z - 1) / 2, q[1] - q[3] * (z - 1) / 2, q[2] * z, q[3] * z].map(v => +v.toFixed(6));
+    const s = { W, H, c, ch, zoom: st.screen === "camera" ? +st.zoom.toFixed(4) : 1, crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, flare: a.flare || 0, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
     if (!sent.has("prep")) { sent.add("prep"); P.program({ id: "prep", source: eng.prepSource }).catch(e => { sent.delete("prep"); console.error(e); }); }
     if (plain) return s;
     for (const f of [a.fx, a.look]) if (f) { const g = eng.prog(f);

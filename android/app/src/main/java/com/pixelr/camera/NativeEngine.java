@@ -42,6 +42,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     static final class Spec {
         int w, h;
         float c, ch, mix, flare;
+        float zoom = 1, lens; // zoom: how close the picture should look. lens: the lens zoom of a separate still, 0 for live frames
         float[] crop, lev, adj, a2, a3, p, lookP;
         String fx, look, chars; // program ids; fx null means the picture is only cropped and graded
         boolean tiles;
@@ -121,6 +122,65 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     /** Any thread. Null leaves the screen dark. */
     void show(Spec s) { spec = s; view.requestRender(); }
 
+    /* ---------- zoom ----------
+       The lens needs a few frames to follow the fingers. Each frame is enlarged by whatever its own lens zoom still lacks, so the
+       picture grows evenly and nothing jumps when the lens arrives. Frames are matched to the camera's reports by their time. */
+    private static final int KEPT = 32;
+    private final long[] zoomTime = new long[KEPT];
+    private final float[] zoomAsked = new float[KEPT], zoomOf = new float[KEPT];
+    private int zoomNext;
+    private float lastZoom = 1;
+    private long oddSince;
+    /** How many frames this camera takes to obey, learned as it goes; -1 while that isn't known. */
+    private int lag;
+    /** This camera never reports a change, so what was asked for has to do. */
+    private boolean deaf;
+    private long frameTime;
+
+    /** For a newly opened camera. What was learned about its delay is kept, and corrected if this one differs. */
+    synchronized void lensReset() { java.util.Arrays.fill(zoomTime, 0); zoomNext = 0; lastZoom = 1; oddSince = 0; }
+
+    private static boolean same(float a, float b) { return Math.abs(a - b) <= .01f * b; }
+    private int before(int i, int k) { return (i - k + KEPT) % KEPT; }
+
+    /** A frame is being taken with this zoom asked for. What it really got is only known later, often after the frame is drawn, so guess. */
+    synchronized void lensAsked(long time, float z) {
+        int i = zoomNext, was = before(i, Math.max(0, lag)); zoomNext = (i + 1) % KEPT;
+        zoomTime[i] = time; zoomAsked[i] = z;
+        zoomOf[i] = deaf ? z : lag < 0 || zoomTime[was] == 0 ? lastZoom : zoomAsked[was];
+    }
+
+    /** What the frame was really taken with. */
+    synchronized void lensWas(long time, float z) {
+        int i = 0; while (i < KEPT && zoomTime[i] != time) i++;
+        if (i == KEPT) { lastZoom = z; return; }
+        boolean moved = !same(z, lastZoom);
+        if (moved || same(z, zoomAsked[i])) { oddSince = 0; if (moved) deaf = false; }
+        else if (oddSince == 0) oddSince = time;
+        else if (time - oddSince > 500_000_000L) deaf = true;
+        // judged by what is known now, not by the guess made back when the frame was taken
+        if (!deaf && (lag < 0 || zoomTime[before(i, lag)] != 0 && !same(z, zoomAsked[before(i, lag)]))) {
+            lag = -1;
+            // the lens has just got somewhere: count back to the frame that first asked for it
+            if (moved) for (int k = 0; k < 12 && zoomTime[before(i, k)] != 0; k++) if (same(z, zoomAsked[before(i, k)])) lag = k; else if (lag >= 0) break;
+            // frames already taken were guessed the old way
+            for (int k = before(zoomNext, 1); k != i; k = before(k, 1)) zoomOf[k] = lag < 0 ? z : zoomAsked[before(k, lag)];
+        }
+        if (!deaf) zoomOf[i] = z;
+        lastZoom = z;
+    }
+
+    private synchronized float lensAt(long time) {
+        for (int i = 0; i < KEPT; i++) if (zoomTime[i] == time && time != 0) return zoomOf[i];
+        return deaf && zoomTime[before(zoomNext, 1)] != 0 ? zoomAsked[before(zoomNext, 1)] : lastZoom;
+    }
+
+    private float[] crop(Spec s) {
+        float k = 1 / Math.max(1, s.zoom / Math.max(.01f, s.lens > 0 ? s.lens : lensAt(frameTime)));
+        float[] c = s.crop;
+        return new float[] {c[0] + c[2] * (1 - k) / 2, c[1] + c[3] * (1 - k) / 2, c[2] * k, c[3] * k};
+    }
+
     /* ---------- what native.js sends ---------- */
     void program(String id, String source) { sources.put(id, source); }
 
@@ -192,7 +252,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         try {
             boolean fresh = frameWaiting;
             if (fresh) {
-                frameWaiting = false; camera.updateTexImage(); camera.getTransformMatrix(matrix);
+                frameWaiting = false; camera.updateTexImage(); camera.getTransformMatrix(matrix); frameTime = camera.getTimestamp();
                 haveFrame = true;
             }
             if (!haveFrame) return;
@@ -244,7 +304,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         into(raw);
         Program p = use("prep");
         bind(0, GLES30.GL_TEXTURE_2D, src);
-        GLES30.glUniform2f(at(p, "R"), s.w, s.h); GLES30.glUniform4fv(at(p, "crop"), 1, s.crop, 0); GLES30.glUniform2fv(at(p, "lev"), 1, s.lev, 0);
+        GLES30.glUniform2f(at(p, "R"), s.w, s.h); GLES30.glUniform4fv(at(p, "crop"), 1, crop(s), 0); GLES30.glUniform2fv(at(p, "lev"), 1, s.lev, 0);
         GLES30.glUniform3fv(at(p, "adj"), 1, s.adj, 0); GLES30.glUniform4fv(at(p, "a2"), 1, s.a2, 0); GLES30.glUniform4fv(at(p, "a3"), 1, s.a3, 0);
         GLES30.glUniform1f(at(p, "T"), time()); GLES30.glUniform1f(at(p, "F"), 0);
         triangle();

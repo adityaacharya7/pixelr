@@ -2326,7 +2326,46 @@ body:not([data-screen="camera"]) #brand,
 [data-screen="camera"][data-mode="astro"] :is(#fxbox, #adjbox, #favBtn, #rndBtn, #adjust, #torch) {
   display: none;
 }
+#skyFold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--well);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#skySum {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#skyFold i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border: solid var(--amber);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  transition: transform 160ms var(--ease);
+}
+#skyFold[aria-expanded="false"] i {
+  margin-top: 4px;
+  transform: rotate(-135deg);
+}
+#skyRows[hidden],
+#skyNote[hidden] {
+  display: none;
+}
 #skyRows {
+  margin-top: 6px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
