@@ -59,9 +59,17 @@ function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = 
 function paint(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
   return eng.render({ fx, look: fx.look, cols: colsFor(fx), long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0] } : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }); }
 
-let last = 0, slow = 0;
+let last = 0, slow = 0, camSuspended = false;
 // send a frame to the graphics chip only when there is a new one
-let newFrame = true, fed = [], touched = 0; const watch = "requestVideoFrameCallback" in vid; if (watch) { const f = () => { newFrame = true; vid.requestVideoFrameCallback(f); }; vid.requestVideoFrameCallback(f); }
+let newFrame = true, fed = [], touched = 0, watchGen = 0; const watch = "requestVideoFrameCallback" in vid;
+function armVideoWatch() {
+  newFrame = true;
+  if (!watch) return;
+  const gen = ++watchGen;
+  const f = () => { if (gen !== watchGen) return; newFrame = true; vid.requestVideoFrameCallback(f); };
+  vid.requestVideoFrameCallback(f);
+}
+armVideoWatch();
 function feed() { const s = src(); if (fed[0] === s && fed[1] === eng.srcTex && (s === picture || (s === vid && watch && !newFrame))) return; eng.upload(s); fed = [s, eng.srcTex]; newFrame = false; }
 function tick(now) { requestAnimationFrame(tick); const gap = now - last, busy = now - touched < 300; if (gap < (busy ? 5 : 30) || $("gal").open) return; last = now;
   if (!eng || !ready() || document.hidden || $("result").open) return;
@@ -69,7 +77,7 @@ function tick(now) { requestAnimationFrame(tick); const gap = now - last, busy =
   // step quality down if the phone cannot keep up
   if (moving && !rec) { slow = gap > 46 && gap < 400 ? slow + 1 : Math.max(0, slow - .3); if (slow > 24 && st.long > 720) { st.long = Math.round(st.long * .78); slow = 0; } }
   try { 
-    feed(); if (st.screen === "image" ? levFresh : frames % 6 === 0 || levFresh) levels(); frames++; paint(); fit(); dirty = false; thumbs(); if (rec) recTick(); } catch (e) { console.error(e); } }
+    feed(); if (st.fx !== FX[0] || st.mode === "pro") { if (st.screen === "image" ? levFresh : frames % 6 === 0 || levFresh) levels(); } frames++; paint(); fit(); dirty = false; thumbs(); if (rec) recTick(); } catch (e) { console.error(e); } }
 function fit() { const r = $("stage").getBoundingClientRect(), a = view.width / view.height; let w = r.width, h = w / a; if (h > r.height) { h = r.height; w = h * a; } const W = Math.round(w) + "px", H = Math.round(h) + "px"; if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; } drawGrid(); }
 addEventListener("resize", () => dirty = true);
 
@@ -132,7 +140,7 @@ function buildBar() {
 ["Favs", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
 let nameT; function choose(f) { st.fx = f; sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
-  if (f === FX[0]) { st.adj = { ...S0 }; st.meter = 1; levFresh = true; if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
+  if (f === FX[0]) { st.adj = { ...S0 }; st.meter = 1; st.long = 1280; slow = 0; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
   else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect, false); }
   else if (st.saved) { st.adj = st.saved.adj; if (!rec) setShape(st.saved.aspect, false); st.saved = null; }
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); if (on) b.scrollIntoView({ inline: "center", block: "nearest", behavior: calm ? "auto" : "smooth" }); }
@@ -175,8 +183,10 @@ async function openCamera(device) {
   const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: device ? { deviceId: { exact: device }, ...size } : { facingMode: { ideal: st.facing }, ...size } });
     if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
+    stream = s; camSuspended = false; st.long = 1280; slow = 0; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
+    t.onended = () => { if (mine === token && st.screen === "camera" && !document.hidden && !rec) openCamera(); };
     vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
+    armVideoWatch(); fed = [];
     toast(""); view.style.visibility = ""; levFresh = dirty = true; camReady(t); setTimeout(() => mine === token && refreshThumbs(), 900);
     hasHwTorch = !!t.getCapabilities?.().torch;
     const useScreenFlash = !hasHwTorch && st.facing === "user";
@@ -339,8 +349,35 @@ $("recPause").onclick = () => {
   }
 };
 function recTick() { const n = performance.now(); if (rec.state === "recording") rec.ms += n - rec.last; rec.last = n; const s = rec.ms / 1000 | 0; const t = `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; $("rectime").textContent = rec.file ? `Saving ${Math.min(100, vid.currentTime / vid.duration * 100 | 0) || 0}%` : rec.state === "paused" ? `PAUSED ${t}` : t; }
-document.addEventListener("visibilitychange", () => { if (document.hidden) { if (rec && !rec.file) rec.stop(); else if (rec) { rec.pause(); vid.pause(); } return; }
-  if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play(); } if (st.screen === "camera" && stream?.getVideoTracks()[0]?.readyState === "ended") openCamera(); else if (st.screen === "camera") vid.play().catch(() => { }); dirty = true; });
+function suspendApp() {
+  if (rec && !rec.file) rec.stop();
+  else if (rec) { rec.pause(); vid.pause(); }
+  if (st.screen === "camera" && !rec) {
+    camSuspended = true;
+    stopCam();
+    stopMic();
+    vid.pause();
+    vid.srcObject = null;
+    fed = [];
+  }
+}
+function resumeApp() {
+  if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play().catch(() => { }); }
+  if (st.screen === "camera" && !rec) {
+    const t = stream?.getVideoTracks?.()[0];
+    if (camSuspended || !stream || !t || t.readyState !== "live" || t.muted) {
+      camSuspended = false;
+      openCamera();
+      return;
+    }
+    armVideoWatch(); fed = [];
+    vid.play().catch(() => openCamera());
+  }
+  dirty = true;
+}
+document.addEventListener("visibilitychange", () => document.hidden ? suspendApp() : resumeApp());
+addEventListener("pixelr:pause", suspendApp);
+addEventListener("pixelr:resume", () => { if (!document.hidden) resumeApp(); });
 
 /* ---------- result, print frames & watermark ---------- */
 let out = null, outUrl = null, origBlob = null, origBmp = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0, reframeT = 0, wmFrame = "none";
@@ -608,6 +645,7 @@ addEventListener("pixelr:volume", () => {
   $("shutter").click();
 });
 window.__pixelrBack = () => {
+  if ($("whatsNew").open) { $("whatsNew").close(); return true; }
   if ($("settings").open) { $("settings").close(); return true; }
   if ($("texbox").open) { $("texbox").close(); return true; }
   if ($("result").open) { $("result").close(); return true; }
@@ -725,5 +763,32 @@ $("setReset").onclick = () => {
   toast("Settings reset to defaults.", 2200);
 };
 
-function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
+/* ---------- What's New (shown once per update) ---------- */
+const WHATS_NEW = {
+  id: "2026-12-24-r1",
+  items: [
+    ["True Original camera:", "Direct single-pass raw feed with zero leftover filters and full resolution restored."],
+    ["Fixed camera freeze on resume:", "Cleanly pauses and restarts the camera when backgrounding or reopening Pixelr."],
+    ["Settings & in-app updates:", "New MENU → Settings & Updates for mirror selfies, photo quality, haptics, and 1-tap APK updates."],
+    ["In-place Android updates:", "Consistent release signing lets future builds update without losing your gallery or favorites."]
+  ]
+};
+function maybeShowWhatsNew() {
+  const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0 };
+  const key = bi.build ? `b${bi.build}` : WHATS_NEW.id;
+  try { if (localStorage.seenUpdate === key) return; } catch { return; }
+  $("wnVer").textContent = bi.build ? `v${bi.version}` : "NEW";
+  $("wnList").replaceChildren(...WHATS_NEW.items.map(([lead, body]) => {
+    const li = document.createElement("li");
+    const b = document.createElement("b"); b.textContent = lead + " ";
+    li.append(b, document.createTextNode(body));
+    return li;
+  }));
+  const markSeen = () => { try { localStorage.seenUpdate = key; } catch { } syncVolumeShutter(); };
+  $("whatsNew").onclose = markSeen;
+  $("wnClose").onclick = () => { sfx.click(); $("whatsNew").close(); };
+  if (!$("whatsNew").open) { $("whatsNew").showModal(); syncVolumeShutter(); }
+}
+
+function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); setTimeout(maybeShowWhatsNew, 450); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

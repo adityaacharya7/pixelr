@@ -216,9 +216,9 @@ class Engine {
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`);
     // crops, mirrors and grades the picture before any effect sees it
     this.prep = this.link(`#version 300 es
-precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop,a2,a3;uniform vec2 lev;uniform vec3 adj;uniform float T;out vec4 o;
+precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop,a2,a3;uniform vec2 lev;uniform vec3 adj;uniform float T,F;out vec4 o;
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-void main(){vec2 v=gl_FragCoord.xy/R,u=crop.xy+v*crop.zw;vec3 c=texture(src,u).rgb;
+void main(){vec2 v=gl_FragCoord.xy/R;if(F>.5)v.y=1.-v.y;vec2 u=crop.xy+v*crop.zw;vec3 c=texture(src,u).rgb;
 if(a3.x>0.){vec2 e=max(abs(crop.zw)/R,1./vec2(textureSize(src,0)))*1.2;c+=(c-.25*(texture(src,u+vec2(e.x,0)).rgb+texture(src,u-vec2(e.x,0)).rgb+texture(src,u+vec2(0,e.y)).rgb+texture(src,u-vec2(0,e.y)).rgb))*a3.x*2.2;}
 c=(c-lev.x)/(lev.y-lev.x);c=(c-.5)*adj.y+.5;c=pow(clamp(c,0.,1.),vec3(adj.x));
 float l=dot(c,vec3(.299,.587,.114));c+=a2.z*.55*smoothstep(.35,1.,l)*c+a2.w*.42*pow(1.-l,3.)*smoothstep(-.02,.25,l+.1);
@@ -288,16 +288,32 @@ c=mix(c,c*.72+.17,a3.y);c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*6
   /* o: {fx,cols,long,fixed,crop:[x,y,w,h],aspect,lev,adj,time,thumb} ; call upload() first */
   render(o) {
     const gl = this.gl; if (gl.isContextLost()) return null;
-    const { W, H, c, ch } = this.layout(o.fx, o.aspect, o.long, o.cols, o.fixed), P = this.prog(o.fx);
-    const letters = o.fx.snap === "text" ? this.atlas(c, ch) : null, raw = this.buffer(o.thumb ? "ts" : "ms", W, H, true), src = o.look ? this.buffer(o.thumb ? "tl" : "ml", W, H, true) : raw;
+    const { W, H, c, ch } = this.layout(o.fx, o.aspect, o.long, o.cols, o.fixed);
+    const dst = o.thumb ? this.buffer("to", W, H, false) : null;
+    // Direct single-pass path for Original (FX[0]): no intermediate FBO, no mipmap, no stale filter buffers
+    if (o.fx === FX[0] && !o.look) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
+      if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
+      gl.viewport(0, 0, W, H); gl.useProgram(this.prep.p); const u = this.prep.u;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
+      gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, ...o.crop); gl.uniform2f(u.lev, ...o.lev);
+      gl.uniform3f(u.adj, ...o.adj); gl.uniform4f(u.a2, ...o.a2); gl.uniform4f(u.a3, ...o.a3);
+      gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, dst ? 0 : 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (dst) { const d = new Uint8ClampedArray(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d); return new ImageData(d, W, H); }
+      return;
+    }
+    const P = this.prog(o.fx), letters = o.fx.snap === "text" ? this.atlas(c, ch) : null;
+    const raw = this.buffer(o.thumb ? "ts" : "ms", W, H, true), src = o.look ? this.buffer(o.thumb ? "tl" : "ml", W, H, true) : raw;
     gl.viewport(0, 0, W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, raw.f); gl.useProgram(this.prep.p); let u = this.prep.u;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, ...o.crop); gl.uniform2f(u.lev, ...o.lev); gl.uniform3f(u.adj, ...o.adj); gl.uniform4f(u.a2, ...o.a2); gl.uniform4f(u.a3, ...o.a3); gl.uniform1f(u.T, o.time % 1000); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, ...o.crop); gl.uniform2f(u.lev, ...o.lev); gl.uniform3f(u.adj, ...o.adj); gl.uniform4f(u.a2, ...o.a2); gl.uniform4f(u.a3, ...o.a3); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.generateMipmap(gl.TEXTURE_2D);
     const now = new Date(), run = (P, c, ch, flip, fx) => { gl.useProgram(P.p); const u = P.u; if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p)); gl.uniform2f(u.R, W, H); gl.uniform2f(u.C, c, ch); gl.uniform3f(u.D, now.getDate(), now.getMonth() + 1, now.getFullYear() % 100); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, flip); if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
+    if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
     [[gl.TEXTURE_2D, letters], [gl.TEXTURE_2D_ARRAY, this.blocks], [gl.TEXTURE_2D_ARRAY, this.emoji], [gl.TEXTURE_3D, this.blockLut], [gl.TEXTURE_3D, this.emojiLut]].forEach(([t, x], i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(t, x); });
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t);
-    const dst = o.thumb ? this.buffer("to", W, H, false) : null; gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
     if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
     gl.viewport(0, 0, W, H); run(P, c, ch, dst ? 0 : 1, o.fx);
     if (dst) { const d = new Uint8ClampedArray(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d); return new ImageData(d, W, H); }

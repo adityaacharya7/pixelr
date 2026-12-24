@@ -131,7 +131,15 @@ $("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] ==
   else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
 function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
 $("adjust").onclick = () => { sfx.click(); showAdj($("adjbox").hidden); }; $("aDone").onclick = () => { sfx.click(); showAdj(false); refreshThumbs(); };
-$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) { pro = {}; hw.cons = { ...(hw.cons.zoom ? { zoom: onWide ? range("zoom").min : hw.unit } : {}), ...(hw.cons.torch !== undefined ? { torch: hw.cons.torch } : {}) }; for (const k of ["focusMode", "exposureMode", "whiteBalanceMode"]) if (has(k, "continuous")) hw.cons[k] = "continuous"; if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min); camPush(); } dirty = true; syncKnob(); };
+function resetProHw() {
+  if (!Object.keys(pro).length && !hw.cons.pointsOfInterest) return;
+  pro = {};
+  hw.cons = { ...(hw.cons.zoom ? { zoom: onWide ? range("zoom").min : hw.unit } : {}), ...(hw.cons.torch !== undefined ? { torch: hw.cons.torch } : {}) };
+  for (const k of ["focusMode", "exposureMode", "whiteBalanceMode"]) if (has(k, "continuous")) hw.cons[k] = "continuous";
+  if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min);
+  camPush();
+}
+$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
 
 /* live brightness graph for Pro mode */
 function histogram(v) { const c = $("histo"), x = c.getContext("2d"), n = new Uint16Array(64); for (const a of v) n[Math.min(63, a / 4 | 0)]++; const m = Math.max(12, [...n].sort((a, b) => b - a)[2]); x.clearRect(0, 0, 128, 48); x.fillStyle = "#fff"; n.forEach((a, i) => { const h = Math.min(46, a / m * 44); x.fillRect(i * 2, 48 - h, 2, h); }); if (n[63] > 90) { x.fillStyle = "#ff6a55"; x.fillRect(122, 0, 6, 6); } if (n[0] > 90) { x.fillStyle = "#6fb7ff"; x.fillRect(0, 0, 6, 6); } }

@@ -1664,6 +1664,64 @@ body:not([data-screen="camera"]) #brand,
   padding-top: 2px;
 }
 
+/* ---------- What's New Update Dialog ---------- */
+#whatsNew {
+  border: 0;
+  padding: 20px;
+  width: calc(100% - 28px);
+  max-width: 420px;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  background: var(--chassis);
+  color: var(--ink);
+  border-radius: 2px;
+  box-shadow:
+    inset var(--b) var(--b) var(--chassis-lit),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--chassis-shade),
+    0 24px 60px rgba(0, 0, 0, 0.78);
+}
+#whatsNew[open] {
+  display: grid;
+  gap: 14px;
+  animation: popIn 200ms var(--ease);
+}
+#whatsNew::backdrop {
+  background: rgba(10, 12, 16, 0.82);
+  backdrop-filter: blur(6px);
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#whatsNew h2 {
+  margin: 0;
+  font-family: var(--font-px);
+  font-size: 16px;
+  color: var(--amber);
+}
+#wnList {
+  margin: 0;
+  padding: 12px 14px 12px 28px;
+  display: grid;
+  gap: 10px;
+  background: var(--well);
+  border-radius: 2px;
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+  color: var(--ink-dim);
+  font-size: 14px;
+  line-height: 1.45;
+}
+#wnList li::marker {
+  color: var(--amber);
+}
+#wnList b {
+  color: var(--ink);
+}
+
 /* ---------- Responsive: compact phones, landscape handhelds, desktop ---------- */
 @media (max-width: 350px) {
   #top {

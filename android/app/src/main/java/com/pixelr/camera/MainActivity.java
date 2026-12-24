@@ -59,4 +59,30 @@ public class MainActivity extends BridgeActivity {
         }
         return super.dispatchKeyEvent(event);
     }
+
+    @Override
+    public void onPause() {
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('pixelr:pause'))",
+                null
+            );
+        }
+        super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().postDelayed(() -> {
+                if (bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('pixelr:resume'))",
+                        null
+                    );
+                }
+            }, 120);
+        }
+    }
 }
