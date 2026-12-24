@@ -19,7 +19,7 @@ async function finish(blob, name) { if (name === lastName) name = name.replace(/
   blob = await mended(blob); let item = null; try { item = await keep(blob, name); } catch (e) { console.warn(e); }
   if (autoSave) { saveFile(new File([blob], name, { type: blob.type })); toast(item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.", 1800); if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return; }
   show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
-function saveFile(f) { const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+async function saveFile(f) { try { if (await nativeSave(f)) return; } catch (e) { console.warn(e); } const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 
 let faceUrl; function galFace(i) { const b = $("galBtn"); if (faceUrl) URL.revokeObjectURL(faceUrl); faceUrl = null; if (!i) return icon(b, "gallery"); const m = new Image(); m.alt = ""; m.src = faceUrl = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); b.replaceChildren(m); }
 async function galDraw() { try { items = await galList(); } catch (e) { console.warn(e); items = []; } urls.forEach(u => URL.revokeObjectURL(u)); urls = []; galFace(items[0]);
@@ -49,5 +49,5 @@ addEventListener("keydown", e => { if (!$("result").open || shown.at < 0) return
 
 /* auto-save switch */
 $("autoSave").checked = autoSave; $("autoSave").onchange = e => { sfx.click(); autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
-$("autoRow").hidden = iOS; $("galNote").textContent = iOS ? "iPhone doesn't let websites save to Photos by themselves. Tap Select, choose some, then Save or share to add them to Photos." : android ? "Auto-saved pix go to Downloads, which your phone's gallery shows as an album." : "Auto-saved pix go to your downloads folder.";
+$("autoRow").hidden = iOS; $("galNote").textContent = nativeApp ? "Auto-saved pix go straight to your Gallery's Pixelr album." : iOS ? "iPhone doesn't let websites save to Photos by themselves. Tap Select, choose some, then Save or share to add them to Photos." : android ? "Auto-saved pix go to Downloads, which your phone's gallery shows as an album." : "Auto-saved pix go to your downloads folder.";
 galList().then(l => { lastId = l[0]?.id || 0; galFace(l[0]); }).catch(() => { });

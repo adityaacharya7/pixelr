@@ -276,7 +276,25 @@ $("wmPin").onclick = () => {
     $("saveHint").textContent = "Couldn't get GPS location. You can type a place manually.";
   }, { timeout: 8000, maximumAge: 300000 });
 };
-function download() { const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads."; }
+const nativeApp = !!window.Capacitor?.isNativePlatform?.();
+async function nativeSave(file) {
+  const ms = window.Capacitor?.Plugins?.MediaSaver;
+  if (!nativeApp || !ms || !file) return false;
+  const data = await new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] || "");
+    r.onerror = () => no(r.error);
+    r.readAsDataURL(file);
+  });
+  await ms.saveMedia({ data, filename: file.name, mimeType: file.type || "image/jpeg" });
+  return true;
+}
+async function download() {
+  try {
+    if (await nativeSave(out)) { sfx.pop(); $("saveHint").textContent = "Saved to your Gallery (Pixelr album)."; return; }
+  } catch (e) { console.warn(e); $("saveHint").textContent = "Couldn't save to Gallery. Try again."; return; }
+  const a = document.createElement("a"); a.href = outUrl; a.download = out.name; a.click(); $("saveHint").textContent = android ? "Saved to Downloads. Your gallery shows it in the Download album." : "Saved to your downloads.";
+}
 async function share(f = out) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.warn(e); $("saveHint").textContent = "Sharing didn't open. Save it first, then add it from the app."; } } }
 // fits a photo into a story or post size, with a soft blurred copy of itself behind
 async function reframe(blob, W, H) { const im = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), a = im.width / im.height; x.imageSmoothingQuality = "high";
@@ -288,7 +306,7 @@ function shareList(video) { const pick = (app, then) => `In the menu that opens,
 function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectURL(outUrl); shown = { item, at }; origBlob = blob; origName = name; origTime = item?.id || Date.now(); $("rDel").hidden = !item; $("rDel").textContent = "Delete"; out = new File([blob], name, { type: blob.type }); outUrl = URL.createObjectURL(blob); const video = blob.type.startsWith("video"), can = !!navigator.canShare?.({ files: [out] }), viaShare = iOS && can, webm = blob.type.includes("webm"), mine = out; ready2 = {};
   syncWmUI(video);
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
-  $("rSave").textContent = viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
+  $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
   $("rAlt").textContent = "Download"; $("rAlt").onclick = download; $("rAlt").hidden = !viaShare; $("sharebox").hidden = !can;
   if (!video && $("wmOn").checked) renderOut();
   else if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(blob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
