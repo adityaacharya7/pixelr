@@ -442,7 +442,7 @@ body.raw-cam #view {
   color: var(--amber);
   font-variant-numeric: tabular-nums;
 }
-body.recording :is(#favBtn, #rndBtn) {
+body:is(.recording, .exposing) :is(#favBtn, #rndBtn) {
   display: none;
 }
 
@@ -1226,7 +1226,8 @@ body:has(#nocam:not([hidden])) #stageBar {
     inset 3px 3px var(--red-lit),
     inset -4px -4px var(--red-shade);
 }
-.recording #shutter span {
+.recording #shutter span,
+.exposing #shutter span {
   transform: scale(0.5);
   box-shadow: none;
 }
@@ -1257,7 +1258,8 @@ body:not([data-screen="camera"]) #brand,
   display: none;
 }
 .recording :is(#back, #menuBtn, #timer, #sfxBtn, #aspect, #sound, #modes, #tex, #gridBtn),
-.recording :is(#pick, #flip, #play) {
+.recording :is(#pick, #flip, #play),
+.exposing :is(#menuBtn, #modes, #tex, #pick, #flip, #galBtn, #torch) {
   visibility: hidden;
 }
 
@@ -1611,7 +1613,8 @@ body:not([data-screen="camera"]) #brand,
 }
 
 /* ---------- Block Textures Dialog ---------- */
-#texbox {
+#texbox,
+#presetBox {
   border: 0;
   padding: 22px;
   width: calc(100% - 28px);
@@ -1626,21 +1629,26 @@ body:not([data-screen="camera"]) #brand,
     inset calc(var(--b) * -1) calc(var(--b) * -1) var(--chassis-shade),
     0 24px 60px rgba(0, 0, 0, 0.75);
 }
-#texbox[open] {
+#texbox[open],
+#presetBox[open] {
   display: grid;
   gap: 12px;
   animation: popIn 200ms var(--ease);
 }
-#texbox::backdrop {
+#texbox::backdrop,
+#presetBox::backdrop,
+#findBox::backdrop {
   background: rgba(8, 10, 14, 0.86);
 }
-#texbox h2 {
+#texbox h2,
+#presetBox h2 {
   margin: 0;
   font-family: var(--font-px);
   font-size: 16px;
   color: var(--amber);
 }
-#texbox p {
+#texbox p,
+#presetBox p {
   margin: 0;
   color: var(--ink-dim);
   line-height: 1.5;
@@ -1892,7 +1900,7 @@ body:not([data-screen="camera"]) #brand,
     max-width: 820px;
     margin-inline: auto;
   }
-  #cats {
+  #catRow {
     max-width: 820px;
     margin-inline: auto;
   }
@@ -1958,4 +1966,183 @@ body:not([data-screen="camera"]) #brand,
   #galBtn.got {
     animation: none;
   }
+}
+
+/* ---------- filter search, presets and special shots ---------- */
+#catRow {
+  display: flex;
+  align-items: flex-end;
+}
+#cats {
+  flex: 1;
+  min-width: 0;
+}
+#findBtn {
+  flex: none;
+  width: 44px;
+  height: 42px;
+  margin-left: 6px;
+  padding: 8px 0 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  color: var(--ink-dim);
+}
+#findBtn svg {
+  width: 18px;
+  height: 18px;
+}
+#findBtn:active {
+  color: var(--amber);
+}
+#findBox {
+  border: 0;
+  padding: 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 520px;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  background: var(--chassis);
+  color: var(--ink);
+}
+#findBox[open] {
+  display: flex;
+  flex-direction: column;
+}
+#findForm {
+  display: flex;
+  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) 12px 10px;
+}
+#findText,
+#preName {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--well);
+  color: var(--ink);
+  font: 500 16px var(--font-ui);
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-appearance: none;
+  appearance: none;
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+}
+#findText::placeholder,
+#preName::placeholder {
+  color: var(--ink-dim);
+}
+#findNone {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--ink-dim);
+}
+#findList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+}
+#findList button,
+.pre-use {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 4px;
+  background: none;
+  text-align: left;
+  font-weight: 600;
+  font-size: 15px;
+  border-bottom: 1px solid var(--chassis-hi);
+}
+#findList small,
+.pre-use small {
+  flex: none;
+  color: var(--ink-dim);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+#findList button:active,
+.pre-use:active,
+#findList button[aria-pressed="true"] {
+  color: var(--amber);
+}
+#preForm {
+  display: flex;
+  gap: 8px;
+}
+#preForm .big {
+  width: auto;
+  flex: none;
+  padding-inline: 20px;
+}
+#preList {
+  margin-top: 8px;
+}
+#preListWrap small {
+  color: var(--ink-dim);
+}
+.pre-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pre-row .big {
+  flex: none;
+  width: auto;
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px;
+  font-size: 13px;
+}
+#bar .add i {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto;
+  font: 700 26px var(--font-px);
+  color: var(--amber);
+  background: var(--well);
+  border-radius: 2px;
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+}
+#menuItems .m-full {
+  grid-column: 1 / -1;
+  height: 44px;
+}
+#ghost {
+  grid-area: 1 / 1;
+  display: block;
+  object-fit: cover;
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 0;
+}
+#shotChip {
+  position: absolute;
+  left: 12px;
+  top: calc(max(10px, env(safe-area-inset-top)) + 52px);
+  width: auto;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--amber);
+  background: rgba(18, 22, 28, 0.92);
+  z-index: 2;
+}
+[data-mode="pro"] #shotChip {
+  top: calc(max(10px, env(safe-area-inset-top)) + 104px);
 }

@@ -166,7 +166,7 @@ try { st.grid = +localStorage.grid % GRIDS.length || 0; } catch { } markGrid();
 /* ---------- adjust panel; in Pro mode the camera's own controls come first ---------- */
 let pro = {}, proFrom = {}, knob = "bright";
 const signed = v => (v > 50 ? "+" : "") + Math.round(v - 50), plain = v => String(Math.round(v));
-const SOFTWARE = [["strength", "Strength", v => Math.round(v) + "%"], ["size", "Size", signed], ["bright", "Brightness", signed], ["contrast", "Contrast", signed], ["highs", "Highlights", signed], ["shadows", "Shadows", signed], ["temp", "Warmth", signed], ["tint", "Tint", signed], ["color", "Color", signed], ["sharp", "Sharpness", plain], ["fade", "Fade", plain], ["grain", "Grain", plain], ["vignette", "Vignette", plain]];
+const SOFTWARE = [["strength", "Strength", v => Math.round(v) + "%"], ["size", "Size", signed], ["bright", "Brightness", signed], ["contrast", "Contrast", signed], ["highs", "Highlights", signed], ["shadows", "Shadows", signed], ["temp", "Warmth", signed], ["tint", "Tint", signed], ["color", "Color", signed], ["sharp", "Sharpness", plain], ["fade", "Fade", plain], ["grain", "Grain", plain], ["vignette", "Vignette", plain], ["flare", "Flare", plain]];
 const HARDWARE = [
   ["iso", "ISO", v => Math.round(v), true, { exposureMode: "manual" }, "exposureMode"], ["exposureTime", "Shutter", v => v < 5000 ? `1/${Math.max(1, Math.round(10000 / v))} s` : (v / 10000).toFixed(1) + " s", true, { exposureMode: "manual" }, "exposureMode"],
   ["focusDistance", "Focus", v => v < 1 ? `${Math.round(v * 100)} cm` : v > 50 ? "Far" : v.toFixed(1) + " m", true, { focusMode: "manual" }, "focusMode"], ["colorTemperature", "White balance", v => Math.round(v) + " K", false, { whiteBalanceMode: "manual" }, "whiteBalanceMode"], ["exposureCompensation", "Exposure", v => (v > 0 ? "+" : "") + v.toFixed(1) + " EV", false, {}, null],
@@ -177,15 +177,15 @@ const toVal = (k, t) => { const { min, max } = range(k); t /= 100; return logs(k
 function buildKnobs() { const list = [...(st.mode === "pro" ? hwKnobs() : []), ...SOFTWARE.filter(([k]) => (k !== "size" || st.fx.cols) && (k !== "strength" || st.fx !== FX[0]))]; if (!list.some(k => k[0] === knob)) knob = list.find(k => k[0] === "strength") && st.mode !== "pro" ? "strength" : list.find(k => k[0] === "bright") && st.mode !== "pro" ? "bright" : list[0][0];
   $("knobs").replaceChildren(...list.map(([k, n]) => { const b = document.createElement("button"); b.dataset.k = k; b.textContent = n; b.onclick = () => { sfx.tick(true); knob = k; syncKnob(); b.scrollIntoView({ inline: "center", block: "nearest" }); }; return b; })); syncKnob(); }
 function syncKnob() { const h = hwKnobs().find(k => k[0] === knob), s = SOFTWARE.find(k => k[0] === knob); let pos, text, auto = false;
-  if (h) { const now = proFrom[knob]; auto = pro[knob] === undefined; const v = pro[knob] ?? now ?? toVal(knob, 50); pos = toPos(knob, v); text = auto ? "Auto" : h[2](v); } else { pos = knob === "strength" ? st.strength : knob === "size" ? st.sizes[st.fx.id] ?? 50 : st.adj[knob]; text = s[2](pos); }
+  if (h) { const now = proFrom[knob]; auto = pro[knob] === undefined; const v = pro[knob] ?? now ?? toVal(knob, 50); pos = toPos(knob, v); text = auto ? "Auto" : h[2](v); } else { pos = knob === "strength" ? st.strength : knob === "size" ? sizeOf(st.fx) : st.adj[knob]; text = s[2](pos); }
   $("dial").value = pos; $("dial").style.setProperty("--pct", pos + "%"); $("dial").step = h ? .5 : 1; $("dial").setAttribute("aria-label", (h || s)[1]); $("dial").setAttribute("aria-valuetext", text); $("dialVal").textContent = text; $("aReset").textContent = h ? "Auto" : "Reset"; $("aReset").disabled = h ? auto : false;
-  for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "strength" ? st.strength !== 100 : k === "size" ? (st.sizes[st.fx.id] ?? 50) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
+  for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "strength" ? st.strength !== 100 : k === "size" ? (sizeOf(st.fx)) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
   $("proNote").hidden = !(st.mode === "pro" && st.screen === "camera" && !hwKnobs().length); }
 $("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[0] === knob); sfx.dial(v); if (h) { pro[knob] = toVal(knob, v); if (knob === "zoom") { lastHwZoomSent = pro.zoom; setZoom(pro.zoom / hw.unit, true); } const o = { ...h[4], [knob]: pro[knob] };
     if (h[5] === "exposureMode") for (const k of ["iso", "exposureTime"]) if (range(k)) { const s = pro[k] ?? proFrom[k]; if (s) o[k] = s; } if (h[5] === "focusMode") { clearTimeout(focusT); o.pointsOfInterest = undefined; } camSet(o); }
   else if (knob === "strength") st.strength = v; else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
 $("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? Math.min(range("zoom").max, Math.max(range("zoom").min, hw.unit)) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); if (knob === "zoom") { lastHwZoomSent = o.zoom; setZoom(1, true); } camSet(o); }
-  else if (knob === "strength") st.strength = 100; else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
+  else if (knob === "strength") st.strength = st.fx.strength ?? 100; else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
 function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
 $("adjust").onclick = () => { sfx.click(); showAdj($("adjbox").hidden); }; $("aDone").onclick = () => { sfx.click(); showAdj(false); refreshThumbs(); };
 function resetProHw() {
@@ -196,7 +196,7 @@ function resetProHw() {
   if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min);
   camPush();
 }
-$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = 100; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
+$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = f.strength ?? 100; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
 
 /* accelerometer-powered pixel horizon level (decoupled from 60-200Hz sensor events via rAF) */
 let horOn = false, horAng = 0, horShown = 999, horLevel = false, horRaf = 0;

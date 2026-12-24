@@ -1,0 +1,168 @@
+"use strict";
+/* Filter search, the My Presets window, double exposure and light trails. Loaded after app.js. */
+
+/* ---------- filter search ---------- */
+// words people may type that aren't in a filter's name or group
+const TAGS = {
+  "black and white bw b&w mono monochrome grey gray": "f_mono100 f_mono400 f_mono3200 f_ortho noir film mv_sincity mv_giediprime n_tintype mac news sketch",
+  "neon night city lights cyberpunk": "cyber neon m_nightcity f_cine800 f_night1600 d_smear mv_br2049 mv_bladerunner mv_neondemon mv_atomic mv_fallenangels mv_cyberpunk mv_akira mv_tron mv_johnwick",
+  "blue cold teal": "d_blue mv_ghost mv_tron mv_atomic mv_dragontattoo mv_shapeofwater mv_br2049 f_turquoise n_cyan blueprint",
+  "warm orange gold sunny summer": "golden m_sunset d_warm d_candle f_gold f_holiday mv_br2049 mv_madmax mv_dune mv_sicario mv_oppenheimer mv_batman sepia",
+  "green": "mv_matrix mv_fallenangels mv_shapeofwater f_green400 matcha pocket nv d_nightshot term rain mv_midsommar",
+  "pink purple magenta": "d_pink pastel f_purple mv_neondemon mv_mandy mv_budapest mv_euphoria mv_cyberpunk synth",
+  "red": "ruby f_redscale mv_godforgives mv_moodforlove mv_hero mv_sincity mv_mandy mv_akira",
+  "soft bright dreamy glow": "dreamy pastel mv_midsommar mv_euphoria f_slide100 f_portrait160",
+  "minecraft blocks pixel": "craft painting build pocket bit8 bit16",
+  "vhs tape video camera": "vhs d_minidv d_handheld super8", "seven": "mv_se7en", "kodak fuji": "f_gold f_portrait400 f_velvet f_ultra f_cine800",
+  "skin face selfie people portrait": "m_portrait f_portrait160 f_portrait400 f_portrait800 d_mirror"
+};
+const plainText = s => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9& ]+/g, " ").replace(/\s+/g, " ").trim();
+const tagsOf = f => { const id = f.base || f.id; let t = ""; for (const k in TAGS) if (TAGS[k].split(" ").includes(id)) t += " " + k; return plainText(t); };
+function findLooks(text) {
+  const words = plainText(text).split(" ").filter(Boolean); if (!words.length) return [...ALL];
+  const found = [];
+  ALL.forEach((f, at) => {
+    const name = plainText(f.name), rest = ` ${plainText(f.cat === "Mine" ? "mine my preset" : f === FX[0] ? "no filter" : f.cat)} ${tagsOf(f)}`; let score = 0;
+    for (const w of words) { const s = name.startsWith(w) ? 0 : (" " + name).includes(" " + w) ? 1 : w.length > 1 && name.includes(w) ? 2 : rest.includes(" " + w) ? 3 : -1; if (s < 0) return; score += s; }
+    found.push([score, at, f]);
+  });
+  return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(r => r[2]);
+}
+function openLook(f) {
+  $("findBox").close();
+  // show it in its own group, even from Favs, so it can be seen in the strip
+  if (st.cat === "Favs" && f !== FX[0] && !favs.includes(f.id)) { st.cat = f.cat; choose(f); buildBar(); } else choose(f);
+}
+function drawFound() {
+  const q = $("findText").value, l = findLooks(q);
+  $("findNone").hidden = !!l.length; $("findNone").textContent = `No filter matches “${q.trim()}”. Try a color, a mood or a film.`;
+  $("findList").replaceChildren(...l.map(f => {
+    const b = document.createElement("button"), n = document.createElement("span"), c = document.createElement("small");
+    b.type = "button"; n.textContent = f.name; c.textContent = (favs.includes(f.id) ? "★ " : "") + (f === FX[0] ? "No filter" : f.cat); b.setAttribute("aria-pressed", f === st.fx); b.append(n, c); b.onclick = () => openLook(f); return b;
+  }));
+  $("findList").scrollTop = 0;
+}
+$("findBtn").onclick = () => { sfx.click(); $("findText").value = ""; drawFound(); $("findBox").showModal(); $("findText").focus(); syncVolumeShutter(); };
+$("findText").oninput = drawFound;
+$("findForm").onsubmit = e => { e.preventDefault(); const f = $("findText").value.trim() && findLooks($("findText").value)[0]; if (f) openLook(f); };
+$("findClose").onclick = () => { sfx.click(); $("findBox").close(); };
+$("findBox").onclose = () => { syncVolumeShutter(); dirty = true; };
+
+/* ---------- My Presets ---------- */
+function presetNow() {
+  const adj = {}; for (const k in S0) if (st.adj[k] !== S0[k]) adj[k] = st.adj[k];
+  return { base: st.fx.base || st.fx.id, adj, strength: st.strength, size: sizeOf(st.fx), shape: st.aspect };
+}
+function presetSummary() {
+  const p = presetNow(), base = FX_MAP.get(p.base), n = Object.keys(p.adj).length, bits = [base.name];
+  if (p.strength !== 100 && base !== FX[0]) bits.push(`${Math.round(p.strength)}% strength`);
+  if (base.cols && p.size !== 50) bits.push("your size");
+  if (n) bits.push(`${n} adjustment${n > 1 ? "s" : ""}`);
+  if (p.shape) bits.push(`${SHAPES[p.shape][0]} shape`);
+  return bits;
+}
+function drawPresets() {
+  const bits = presetSummary(), any = bits.length > 1 || st.fx !== FX[0];
+  $("preNow").textContent = any ? "Saves " + bits.join(" + ") : "Pick a filter or change a setting first, then save it here.";
+  $("preSave").disabled = $("preName").disabled = !any;
+  const l = presets.list(); $("preListWrap").hidden = !l.length;
+  $("preList").replaceChildren(...l.map(f => {
+    const row = document.createElement("div"), n = document.createElement("button"), d = document.createElement("button"), s = document.createElement("small");
+    row.className = "pre-row"; n.type = d.type = "button"; n.className = "pre-use"; n.append(f.name); s.textContent = FX_MAP.get(f.base).name; n.append(s);
+    n.onclick = () => { $("presetBox").close(); choose(f); };
+    d.className = "big"; d.textContent = "Delete"; d.setAttribute("aria-label", "Delete " + f.name);
+    d.onclick = () => { sfx.click(); if (d.textContent === "Delete") { d.textContent = "Sure?"; setTimeout(() => d.isConnected && (d.textContent = "Delete"), 2500); return; } dropPreset(f); };
+    row.append(n, d); return row;
+  }));
+}
+function keepFavs() { try { localStorage.favs = JSON.stringify(favs); } catch { } }
+function dropPreset(f) {
+  try { presets.drop(f); } catch { return toast("That preset couldn't be deleted."); }
+  FX_MAP.delete(f.id); const i = favs.indexOf(f.id); if (i >= 0) { favs.splice(i, 1); keepFavs(); }
+  if (st.fx === f) choose(FX_MAP.get(f.base)); buildBar(); drawPresets();
+}
+function openPresets() {
+  if (rec || st.trail) return; $("preName").value = st.fx.cat === "Mine" ? st.fx.name : ""; drawPresets(); $("presetBox").showModal(); syncVolumeShutter();
+}
+$("aPreset").onclick = () => { sfx.click(); openPresets(); };
+$("preForm").onsubmit = e => {
+  e.preventDefault(); const name = $("preName").value.trim() || presetSummary().slice(0, 1) + " " + (presets.list().length + 1); let r;
+  try { r = presets.save({ ...presetNow(), name }); } catch (err) { console.warn(err); return toast("This device is out of space for presets."); }
+  if (r.old) { FX_MAP.delete(r.old.id); const i = favs.indexOf(r.old.id); if (i >= 0) { favs[i] = r.made.id; keepFavs(); } }
+  FX_MAP.set(r.made.id, r.made); sfx.pop(); $("presetBox").close();
+  st.cat = "Mine"; try { localStorage.lastCat = "Mine"; } catch { }
+  choose(r.made); buildBar(); toast(r.old ? `${r.made.name} updated.` : `${r.made.name} saved in Mine.`, 2400);
+};
+$("preClose").onclick = () => { sfx.click(); $("presetBox").close(); };
+$("presetBox").onclose = () => { syncVolumeShutter(); dirty = true; };
+
+/* ---------- special shots: double exposure and light trails ---------- */
+const SHOTS = ["Single", "Double", "Trails"], TRAIL_MAX = 60;
+let ghost = null; // the first half of a double exposure, before any filter
+const shotOn = () => st.screen === "camera" && (st.mode === "photo" || st.mode === "pro") ? st.shot : 0;
+function clearGhost() { freeCanvas(ghost); ghost = null; freeCanvas($("ghost")); $("ghost").hidden = true; }
+function syncShot() {
+  const on = shotOn(); if (ghost && on !== 1) clearGhost();
+  $("shotVal").textContent = SHOTS[st.shot]; $("shotBtn").setAttribute("aria-pressed", st.shot > 0); $("shotBtn").setAttribute("aria-label", "Shot type: " + ["single", "double exposure", "light trails"][st.shot]);
+  $("shotChip").hidden = !on; $("shotChip").textContent = on === 1 ? (ghost ? "Double 2/2 ×" : "Double 1/2 ×") : "Trails ×";
+  $("shotChip").setAttribute("aria-label", ghost ? "Throw away the first exposure" : on === 1 ? "Turn off double exposure" : "Turn off light trails");
+  syncMenuDot();
+}
+function setShot(i) { st.shot = i; syncShot(); }
+$("shotBtn").onclick = () => { sfx.click(); setShot((st.shot + 1) % SHOTS.length); toast(!st.shot ? "" : !shotOn() ? "Switch to Pix to use it." : st.shot === 1 ? "Two pix become one. Take the first." : "Keep the phone still. Tap to start, tap again to finish.", 3200); };
+$("shotChip").onclick = () => { if (snapping) return; sfx.click(); if (ghost) { clearGhost(); syncShot(); } else setShot(0); };
+
+// draws a finished picture off screen, at full size, without disturbing the live view
+function develop(o) {
+  const d = eng.render(paintArgs({ thumb: true, mix: st.strength / 100, fixed: null, ...o })), c = document.createElement("canvas");
+  if (!d) throw Error("nothing drawn"); c.width = d.width; c.height = d.height; c.getContext("2d").putImageData(d, 0, 0); return c;
+}
+const jpeg = c => new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c));
+async function deliver(made, name, look) { const job = savePix(made, name, st.review, look); if ((st.review ?? !autoSave) || saving >= 3) await job; }
+
+async function doubleExposure() {
+  if (snapping || !ready()) return; snapping = true;
+  const mine = token;
+  try {
+    const c = await snapCanvas(st.photoMax, false, true);
+    if (mine !== token || shotOn() !== 1) return freeCanvas(c);
+    if (!ghost) {
+      ghost = c; const g = $("ghost"), k = Math.min(1, 900 / Math.max(c.width, c.height)); g.width = c.width * k | 0; g.height = c.height * k | 0;
+      g.getContext("2d").drawImage(c, 0, 0, g.width, g.height); g.hidden = false; syncShot(); toast("First one's in. Line up the second and shoot again.", 3200); return;
+    }
+    // like film: each exposure gets a bit less light, then they add up. The first is cropped to the second one's shape
+    const m = document.createElement("canvas"), W = m.width = c.width, H = m.height = c.height, x = m.getContext("2d"), k = Math.max(W / ghost.width, H / ghost.height), w = ghost.width * k, h = ghost.height * k;
+    x.drawImage(ghost, (W - w) / 2, (H - h) / 2, w, h); x.fillStyle = "rgba(0,0,0,.2)"; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = "screen"; x.globalAlpha = .8; x.drawImage(c, 0, 0); freeCanvas(c);
+    const name = stamp() + "-double.jpg", look = lookName(); let out;
+    try { eng.upload(m); out = develop({ long: Math.max(W, H), aspect: W / H, crop: [0, 0, 1, 1] }); }
+    finally { freeCanvas(m); fed = []; newFrame = true; if (ready()) eng.upload(src()); dirty = true; }
+    clearGhost(); syncShot(); await deliver(jpeg(out), name, look);
+  } catch (e) { console.error(e); toast("That pix couldn't be taken. Try again.", 2400); }
+  finally { snapping = false; }
+}
+
+async function lightTrails() {
+  if (snapping || !ready()) return; snapping = true;
+  const mine = token, native = nat.on, name = stamp() + "-trails.jpg"; let timer, lock = null, over;
+  const ended = new Promise(r => over = r); st.trail = { stop: over };
+  try {
+    setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish the light trails"); $("shotChip").hidden = true;
+    if (native) await nat.trails(true); else { eng.trails(true); fed = []; newFrame = true; }
+    syncRawCam(); dirty = true;
+    navigator.wakeLock?.request("screen").then(w => st.trail ? lock = w : w.release()).catch(() => { });
+    const t0 = performance.now(), show = () => { const s = (performance.now() - t0) / 1000 | 0; $("rectime").textContent = `TRAILS ${s}s`; if (mine !== token || document.hidden) over(false); else if (s >= TRAIL_MAX) over(true); };
+    $("rectime").hidden = false; show(); timer = setInterval(show, 200);
+    if (!await ended || mine !== token) return;
+    clearInterval(timer); $("rectime").textContent = "SAVING";
+    const look = lookName(), [w, h] = dims(src()), long = st.fx.id === "none" ? (native ? 2560 : Math.max(w, h)) : st.photoMax; let made;
+    if (native) { made = nat.shoot(long, true).done; await made; } else made = jpeg(develop({ long }));
+    sfx.recStop(); await deliver(made, name, look);
+  } catch (e) { console.error(e); toast("The light trails couldn't be saved. Try again.", 2400); }
+  finally {
+    clearInterval(timer); st.trail = null; if (native) nat.trails(false).catch(e => console.warn(e)); else eng.trails(false);
+    lock?.release().catch(() => { }); $("rectime").hidden = true; body.classList.remove("exposing"); $("shutter").setAttribute("aria-label", "Take a pix");
+    fed = []; newFrame = dirty = true; syncRawCam(); snapping = false; syncShot();
+  }
+}
+syncShot();

@@ -17,6 +17,8 @@ const files = [
   "app.js",
   "mp4.js",
   "gallery.js",
+  "presets.js",
+  "extras.js",
   "camera.js",
   "sw.js",
   "manifest.webmanifest",

@@ -18,6 +18,7 @@
 <main id="stage" aria-label="Preview">
   <div id="vidWrap" aria-hidden="true"><video id="vid" playsinline muted></video></div>
   <canvas id="view"></canvas>
+  <canvas id="ghost" aria-hidden="true" hidden></canvas>
   <svg id="grid" aria-hidden="true"></svg>
   <div id="screenFlash" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
@@ -34,6 +35,7 @@
       <button class="m-btn" id="timer" data-i="timer" aria-label="Timer: off" aria-pressed="false"><span class="m-ico"></span><span class="m-lbl">Timer</span><span class="m-val" id="timerVal">Off</span></button>
       <button class="m-btn" id="gridBtn" data-i="grid" aria-label="Grid lines" aria-pressed="false"><span class="m-ico"></span><span class="m-lbl">Grid</span></button>
       <button class="m-btn" id="sfxBtn" data-i="sound" aria-label="Camera sounds" aria-pressed="true"><span class="m-ico"></span><span class="m-lbl">Sounds</span></button>
+      <button class="m-btn m-full" id="shotBtn" aria-label="Shot type: single" aria-pressed="false"><span class="m-lbl">Shot</span><span class="m-val" id="shotVal">Single</span></button>
     </div>
     <button class="m-btn m-full" id="setBtn" data-i="gear" aria-label="Camera and app settings"><span class="m-ico"></span><span class="m-lbl">Settings &amp; Updates</span></button>
     <div id="gridmenu" role="group" aria-label="Grid lines" hidden></div>
@@ -50,6 +52,7 @@
     <button class="slot" id="rndBtn" data-i="dice" aria-label="Random look"></button>
   </div>
   <div id="fxname" aria-live="polite"></div>
+  <button class="slot text" id="shotChip" hidden></button>
   <button class="slot text" id="tex" hidden>Textures</button>
   <div id="count" aria-live="assertive"></div>
   <div id="rectime" hidden></div>
@@ -60,13 +63,13 @@
 </main>
 <section id="panel">
   <div id="fxbox">
-    <div id="cats" role="tablist" aria-label="Effect groups"></div>
+    <div id="catRow"><button id="findBtn" data-i="search" aria-label="Find a filter"></button><div id="cats" role="tablist" aria-label="Effect groups"></div></div>
     <div id="bar"></div>
   </div>
   <div id="adjbox" hidden>
     <div id="knobs" role="group" aria-label="Settings"></div>
     <div id="dialrow"><input type="range" id="dial" min="0" max="100"><output id="dialVal"></output></div>
-    <div id="adjbtns"><button id="aReset">Reset</button><button id="aAll">Reset all</button><button id="aDone">Filters</button></div>
+    <div id="adjbtns"><button id="aReset">Reset</button><button id="aAll">Reset all</button><button id="aPreset">Preset</button><button id="aDone">Filters</button></div>
     <small id="proNote" hidden>This browser sets ISO, shutter and focus by itself.</small>
   </div>
   <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="booth" aria-pressed="false">Booth</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button></div>
@@ -123,6 +126,18 @@
   <button class="big" id="texReset">Use built-in blocks</button>
   <button class="big plain" id="texClose">Close</button>
   <small>The file is read on this device and never uploaded.</small>
+</dialog>
+<dialog id="findBox" aria-label="Find a filter">
+  <form id="findForm" role="search"><input type="search" id="findText" placeholder="Name, color or mood" aria-label="Find a filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="slot" id="findClose" data-i="close" aria-label="Close search"></button></form>
+  <p id="findNone" role="status" hidden></p>
+  <div id="findList"></div>
+</dialog>
+<dialog id="presetBox" aria-labelledby="preTitle">
+  <h2 id="preTitle">My presets</h2>
+  <p id="preNow"></p>
+  <form id="preForm"><input type="text" id="preName" maxlength="24" placeholder="Preset name" aria-label="Preset name" autocomplete="off"><button class="big go" id="preSave">Save</button></form>
+  <div id="preListWrap"><small>Saving with the same name replaces the old one.</small><div id="preList"></div></div>
+  <button type="button" class="big plain" id="preClose">Close</button>
 </dialog>
 <dialog id="settings" aria-labelledby="setTitle">
   <header>
@@ -216,6 +231,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="extras.js"></script><script src="camera.js"></script>
 </body>
 </html>

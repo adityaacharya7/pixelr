@@ -41,7 +41,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     /** One picture to draw. Immutable once handed over. */
     static final class Spec {
         int w, h;
-        float c, ch, mix;
+        float c, ch, mix, flare;
         float[] crop, lev, adj, a2, a3, p, lookP;
         String fx, look, chars; // program ids; fx null means the picture is only cropped and graded
         boolean tiles;
@@ -69,7 +69,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     private final Map<String, Target> targets = new HashMap<>();
     private final float[] matrix = new float[16];
     private int vao, viewW, viewH, cameraTex, camW, camH, turn;
-    private boolean flip, haveFrame;
+    private boolean flip, haveFrame, trailing;
     private SurfaceTexture camera;
     private volatile boolean frameWaiting;
     private volatile Spec spec;
@@ -86,7 +86,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceCreated(GL10 gl, javax.microedition.khronos.egl.EGLConfig config) {
         programs.clear(); sources.clear(); textures.clear(); targets.clear();
-        camera = null; haveFrame = false; spec = null; proxyPbo = 0; proxyFence = 0; encoder = null; start = SystemClock.elapsedRealtime();
+        camera = null; haveFrame = false; spec = null; proxyPbo = 0; proxyFence = 0; encoder = null; trailing = false; start = SystemClock.elapsedRealtime();
         int[] id = new int[1];
         GLES30.glGenVertexArrays(1, id, 0); vao = id[0]; GLES30.glBindVertexArray(vao);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
@@ -139,6 +139,23 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         textures.put(name, new int[]{id[0], target});
     }
 
+    /* ---------- light trails ---------- */
+    void trails(boolean on) { trailing = on; drop(targets.remove("trail")); }
+
+    /** Every spot keeps the brightest light it has seen since the trails were switched on. */
+    private void gather(Target src) {
+        Target old = targets.get("trail"), t = target("trail", src.w, src.h, false);
+        boolean first = t != old;
+        Program p = use("trail");
+        into(t); bind(0, GLES30.GL_TEXTURE_2D, src.tex[0]);
+        GLES30.glUniform2f(at(p, "R"), t.w, t.h); GLES30.glUniform1f(at(p, "K"), first ? 1 : 0);
+        if (!first) { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendEquation(GLES30.GL_MAX); }
+        triangle();
+        GLES30.glDisable(GLES30.GL_BLEND); GLES30.glBlendEquation(GLES30.GL_FUNC_ADD);
+    }
+
+    private Target seen(Target src) { Target t = trailing ? targets.get("trail") : null; return t == null ? src : t; }
+
     /* ---------- drawing ---------- */
     @Override
     public void onDrawFrame(GL10 gl) {
@@ -166,6 +183,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
                 GLES30.glUniform1i(at(p, "turn"), turn); GLES30.glUniform1i(at(p, "flip"), flip ? 1 : 0);
                 triangle();
             }
+            if (trailing && fresh) gather(src);
             proxy(src);
             Spec s = spec;
             if (s == null) { GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); return; }
@@ -176,7 +194,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
                 if (draw) nextDue = Math.max(nextDue + step, now - step);
             }
             Target out = targets.get("live.out");
-            if (draw || out == null) out = compose(s, src.tex[0], "live");
+            if (draw || out == null) out = compose(s, seen(src).tex[0], "live");
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
             int vx = Math.round(s.rect[0]), vw = Math.round(s.rect[2]), vh = Math.round(s.rect[3]), vy = viewH - Math.round(s.rect[1]) - vh;
             GLES30.glViewport(vx, vy, vw, vh);
@@ -208,16 +226,16 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         if (s.look != null) {
             from = target(set + ".mid", s.w, s.h, true);
             into(from); bind(0, GLES30.GL_TEXTURE_2D, raw.tex[0]);
-            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f);
+            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f, 0);
             bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
         }
         Target out = target(set + ".out", s.w, s.h, false);
         into(out); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
-        effect(s, s.fx, s.p, s.c, s.ch);
+        effect(s, s.fx, s.p, s.c, s.ch, s.flare);
         return out;
     }
 
-    private void effect(Spec s, String id, float[] p, float c, float ch) {
+    private void effect(Spec s, String id, float[] p, float c, float ch, float flare) {
         Program g = use(id);
         if (System.currentTimeMillis() - dateAt > 30000) {
             Calendar d = Calendar.getInstance(); dateAt = System.currentTimeMillis();
@@ -232,7 +250,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         }
         if (p != null) GLES30.glUniform4fv(at(g, "PR"), 8, p, 0);
         GLES30.glUniform2f(at(g, "R"), s.w, s.h); GLES30.glUniform2f(at(g, "C"), c, ch); GLES30.glUniform3fv(at(g, "D"), 1, date, 0);
-        GLES30.glUniform1f(at(g, "T"), time()); GLES30.glUniform1f(at(g, "F"), 0); GLES30.glUniform1f(at(g, "X"), s.tiles ? 1 : 0); GLES30.glUniform1f(at(g, "M"), s.mix);
+        GLES30.glUniform1f(at(g, "T"), time()); GLES30.glUniform1f(at(g, "F"), 0); GLES30.glUniform1f(at(g, "X"), s.tiles ? 1 : 0); GLES30.glUniform1f(at(g, "M"), s.mix); GLES30.glUniform1f(at(g, "flareAmt"), flare);
         triangle();
     }
 
@@ -247,7 +265,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         } else {
             Target t = targets.get("src");
             if (t == null) throw new IllegalStateException("no picture yet");
-            src = t.tex[0];
+            src = seen(t).tex[0];
         }
         try {
             Target out = compose(s, src, "photo");

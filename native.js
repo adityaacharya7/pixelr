@@ -27,8 +27,8 @@ const nat = (() => {
 
   // the same choices Engine.render() makes, written down for the native side
   N.spec = a => {
-    const { W, H, c, ch } = eng.layout(a.fx, a.aspect, a.long, a.cols, a.fixed), plain = a.fx.code === FX[0].code && !a.look;
-    const s = { W, H, c, ch, crop: a.crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
+    const { W, H, c, ch } = eng.layout(a.fx, a.aspect, a.long, a.cols, a.fixed), plain = a.fx.code === FX[0].code && !a.look && !(a.flare > 0);
+    const s = { W, H, c, ch, crop: a.crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, flare: a.flare || 0, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
     if (!sent.has("prep")) { sent.add("prep"); P.program({ id: "prep", source: eng.prepSource }).catch(e => { sent.delete("prep"); console.error(e); }); }
     if (plain) return s;
     for (const f of [a.fx, a.look]) if (f) { const g = eng.prog(f);
@@ -142,17 +142,19 @@ const nat = (() => {
   };
 
   // live: use the newest preview frame instead of taking a separate full-quality still
-  N.photo = async (long, live = false) => {
-    const r = await P.photo({ live, spec: N.spec(paintArgs({ long })) }), im = new Image(); im.src = "data:image/jpeg;base64," + r.jpeg; await im.decode();
+  N.photo = async (long, live = false, o = {}) => {
+    const r = await P.photo({ live, spec: N.spec(paintArgs({ long, ...o })) }), im = new Image(); im.src = "data:image/jpeg;base64," + r.jpeg; await im.decode();
     const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; c.getContext("2d").drawImage(im, 0, 0); N.lastPhoto = r.from; return c;
   };
   // for one pix after another: taken settles when the next shot can start, done is the finished JPEG
-  N.shoot = long => {
+  N.shoot = (long, live = false) => {
     let go; const taken = new Promise(r => go = r); shutters.push(go);
-    const done = (async () => { const r = await P.photo({ live: false, quality: 94, spec: N.spec(paintArgs({ long })) }); N.lastPhoto = r.from; return (await fetch("data:image/jpeg;base64," + r.jpeg)).blob(); })();
+    const done = (async () => { const r = await P.photo({ live, quality: 94, spec: N.spec(paintArgs({ long })) }); N.lastPhoto = r.from; return (await fetch("data:image/jpeg;base64," + r.jpeg)).blob(); })();
     done.catch(() => { }).finally(() => { const i = shutters.indexOf(go); if (i >= 0) shutters.splice(i, 1); go(); });
     return { taken, done };
   };
+  // light trails: the native side keeps adding up camera frames until this is switched off
+  N.trails = async on => { if (on && !sent.has("trail")) { sent.add("trail"); await P.program({ id: "trail", source: eng.trailSource }).catch(e => { sent.delete("trail"); throw e; }); } await P.trails({ on }); };
   N.mic = async () => { const { granted } = await P.mic(); if (!granted) throw Error("denied"); return { getTracks: () => [], getAudioTracks: () => [] }; };
 
   // stands in for MediaRecorder

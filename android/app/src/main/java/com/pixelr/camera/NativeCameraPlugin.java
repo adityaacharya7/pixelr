@@ -394,7 +394,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
         s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect");
         s.fx = o.isNull("fx") ? null : o.getString("fx"); s.look = o.isNull("look") ? null : o.getString("look"); s.chars = o.isNull("chars") ? null : o.getString("chars");
-        s.tiles = o.optBoolean("tiles");
+        s.tiles = o.optBoolean("tiles"); s.flare = (float) o.optDouble("flare", 0);
         return s;
     }
 
@@ -414,6 +414,13 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             view.queueEvent(() -> engine.show(s));
             call.resolve();
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    @PluginMethod
+    public void trails(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (view == null) { if (on) call.reject("not open"); else call.resolve(); return; }
+        view.queueEvent(() -> engine.trails(on)); call.resolve();
     }
 
     /* ---------- photos ---------- */

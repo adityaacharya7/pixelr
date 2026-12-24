@@ -1,6 +1,6 @@
 # Pixelr
 
-A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and standalone offline Android APK. Snap photos, shoot 4-frame photo booth strips, record video, apply 130+ live WebGL2 filters, and save or share with instant print frames.
+A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and standalone offline Android APK. Snap photos, shoot 4-frame photo booth strips, record video, apply 160+ live WebGL2 filters, and save or share with instant print frames.
 
 - **Live Web / PWA:** [blockbooth.vercel.app](https://blockbooth.vercel.app)
 - **Android APK (Direct Download):** [Latest Release](https://github.com/adityaacharya7/pixelr/releases/latest)
@@ -10,9 +10,11 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 ## Features
 
 - **160+ Live WebGL2 Looks:** Digicam, Film, Movies, Nostalgia, Aesthetic, Modes, Retro, Minecraft Blocks (including custom `.zip` / `.mcpack` / `.jar` texture packs), Letters, and Print.
+- **Search & My Presets:** Find a filter by name, color or mood, and save a filter with your own settings in the `Mine` group.
+- **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
 - **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).
-- **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, your name, optional GPS/manual location, and capture timestamp.
+- **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
 - **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.
 - **Standalone Offline Android APK (Capacitor):**
   - 100% offline-ready out of the box (all code, fonts, icons, shaders, and SFX bundled inside the APK).
