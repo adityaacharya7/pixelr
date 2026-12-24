@@ -87,7 +87,7 @@ function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math
   for (let i = 0, j = 0; i < d.length; i += 4, j++) lumBuf[j] = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2];
   if (st.mode === "pro" && st.screen === "camera") histogram(lumBuf);
   lumBuf.sort();
-  if (astroOn()) { const to = skyLevels(lumBuf), k = levFresh ? 1 : .3; lev = lev.map((v, i) => v + (to[i] - v) * k); levFresh = false; return; }
+  if (astroOn()) { const to = skyLevels(lumBuf), k = levFresh ? 1 : nat.on ? .6 : .3; lev = lev.map((v, i) => v + (to[i] - v) * k); levFresh = false; return; }
   const lo = Math.min(.12, lumBuf[46] / 255 * .5), hi = Math.max(.45, Math.min(1, lumBuf[2257] / 255 * 1.03)), k = levFresh ? 1 : .2; lev = [lev[0] + (lo - lev[0]) * k, lev[1] + (hi - lev[1]) * k]; levFresh = false; }
 // turns the 0 to 100 sliders into numbers for the shader
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100], flare: (a.flare || 0) / 100 }; };
@@ -445,7 +445,7 @@ function baseConstraints() {
   const isVid = st.mode === "video";
   return isVid
     ? { width: { ideal: st.vidRes === 720 ? 1280 : 1920 }, height: { ideal: st.vidRes === 720 ? 720 : 1080 }, frameRate: { ideal: st.fps } }
-    : { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: st.mode === "astro" && !nat.on ? 15 : 60 } }; // slower frames let a browser expose each one for longer
+    : { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: st.mode === "astro" && !nat.on ? (skyShooting ? 15 : 30) : 60 } }; // slower frames let a browser expose each one for longer
 }
 async function openCamera(device) {
   if (rec) return;
@@ -1253,6 +1253,15 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 24,
+    label: "v1.0.24",
+    items: [
+      ["Astro mode, reworked:", "Time, shutter, ISO and brightness are now sliders, and the view shows what they will do as you move them."],
+      ["Auto shutter and ISO:", "Astro can now pick both from the light around you, so shots come out right in any scene."],
+      ["Much smoother Astro:", "The view no longer crawls while you frame, restarts when you switch modes, or freezes after a shot."]
+    ]
+  },
   {
     build: 23,
     label: "v1.0.23",

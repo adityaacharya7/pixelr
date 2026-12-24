@@ -144,17 +144,18 @@ async function doubleExposure() {
 
 /* Adds up camera frames until it is tapped again or max seconds pass, then saves the result.
    mode: 1 keeps bright lights only, 2 averages, 3 averages small groups and keeps the brightest. begin and end change the camera around it */
-async function longShot({ mode = 1, batch = 1, max, text, file, look = lookName, size = false, begin, tick, end }) {
+async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look = lookName, size = false, begin, tick, end }) {
   if (snapping || !ready()) return; snapping = true;
-  const mine = token, native = nat.on, name = stamp() + file; let timer, lock = null, over, begun = false;
-  const ended = new Promise(r => over = r); st.trail = { stop: keep => over(keep && begun) };
+  const mine = token, native = nat.on, name = stamp() + file; let timer, lock = null, over, begun = false, t0 = 0, early = false;
+  const ended = new Promise(r => over = r); // least: seconds before the first frame is in, so finishing sooner has to wait for it
+  st.trail = { stop: keep => { if (keep && begun && performance.now() - t0 < least * 1000) early = true; else over(keep && begun); } };
   try {
     setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish now and save"); $("shotChip").hidden = true;
     navigator.wakeLock?.request("screen").then(w => st.trail ? lock = w : w.release()).catch(() => { });
     if (begin) { if (await Promise.race([begin().then(() => 1), ended]) !== 1 || mine !== token || document.hidden) return; }
     if (native) await nat.trails(mode, batch); else { eng.trails(mode, batch); fed = []; newFrame = true; }
     begun = true; syncRawCam(); dirty = true;
-    const t0 = performance.now(); let n = 0; const show = () => { const s = (performance.now() - t0) / 1000 | 0; $("rectime").textContent = text(s); if (++n % 10 === 0) tick?.(); if (mine !== token || document.hidden) over(false); else if (s >= max) over(true); };
+    t0 = performance.now(); let n = 0; const show = () => { const at = (performance.now() - t0) / 1000, s = at | 0; $("rectime").textContent = early ? "FINISHING" : text(s); if (++n % 10 === 0) tick?.(); if (mine !== token || document.hidden) over(false); else if (s >= max || early && at >= least) over(true); };
     $("rectime").hidden = false; show(); timer = setInterval(show, 200);
     if (!await ended || mine !== token) return;
     clearInterval(timer); $("rectime").textContent = "SAVING";

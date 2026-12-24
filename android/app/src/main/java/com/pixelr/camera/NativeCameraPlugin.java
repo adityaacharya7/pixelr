@@ -100,6 +100,9 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     private volatile int steady = -1;
     /** Whether the camera says it is steadying the picture electronically right now. */
     private volatile boolean eisOn;
+    /** What automatic exposure last chose: ISO, and shutter time in 100 microsecond steps. 0 is unknown. */
+    private volatile int autoIso;
+    private volatile double autoTime;
     private MediaRecorder recorder;
     private Surface recorderSurface;
     private File recording;
@@ -220,6 +223,9 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                 @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, @NonNull TotalCaptureResult r) {
                     Long time = r.get(CaptureResult.SENSOR_TIMESTAMP);
                     if (time != null) engine.lensWas(time, zoomIn(r.get(CaptureResult.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? r.get(CaptureResult.CONTROL_ZOOM_RATIO) : null, sensor));
+                    Integer ae = r.get(CaptureResult.CONTROL_AE_MODE), iso = r.get(CaptureResult.SENSOR_SENSITIVITY), more = Build.VERSION.SDK_INT >= 24 ? r.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) : null;
+                    Long took = r.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                    if (ae != null && ae != CameraMetadata.CONTROL_AE_MODE_OFF && iso != null && took != null) { autoIso = more == null ? iso : Math.round(iso * more / 100f); autoTime = took / 100000.0; }
                     Integer mode = r.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE);
                     if (ois && mode != null) steady = mode == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON ? 1 : 0;
                     Integer video = r.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE);
@@ -243,7 +249,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         if (range != null) b.setTargetFrameRate(range);
         ImageCapture.Builder stillBuilder = video ? null : new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .setResolutionSelector(size(2560, 1920)).setTargetRotation(turn).setJpegQuality(97);
-        steady = -1; eisOn = false;
+        steady = -1; eisOn = false; autoIso = 0;
         final int eis = videoSteadying(found.get(0));
         final boolean ois = hasSteadyLens(found.get(0));
         steady(b, stillBuilder, ois, !Boolean.FALSE.equals(call.getBoolean("ois", true)), video && Boolean.TRUE.equals(call.getBoolean("steady", false)) ? eis : 0, sensor(found.get(0)));
@@ -384,6 +390,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF);
             b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, m.getDouble("distance") >= 100 ? 0f : (float) (1 / Math.max(.01, m.getDouble("distance"))));
         }
+        if (m.optBoolean("still") && hasSteadyLens(c.getCameraInfo())) b.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF);
         // the phone's own noise cleaning wipes out faint stars; adding up frames does that job instead
         if (m.optBoolean("night")) {
             int[] modes = Camera2CameraInfo.from(c.getCameraInfo()).getCameraCharacteristic(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
@@ -582,6 +589,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         worker.execute(() -> {
             ByteArrayOutputStream out = new ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, 85, out); small.recycle();
             JSObject o = new JSObject(); o.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+            if (autoIso > 0) { o.put("iso", autoIso); o.put("time", autoTime); }
             long now = System.nanoTime();
             if (now - rateAt > 1_000_000_000L) {
                 double s = (now - rateAt) / 1e9; rateAt = now;

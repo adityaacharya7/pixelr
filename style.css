@@ -1019,7 +1019,7 @@ body:has(#nocam:not([hidden])) #stageBar {
   margin: auto;
 }
 /* Custom tactile beveled retro slider */
-#dial {
+:is(#dial, .sky-range) {
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
@@ -1030,7 +1030,7 @@ body:has(#nocam:not([hidden])) #stageBar {
   cursor: pointer;
   --pct: 50%;
 }
-#dial::-webkit-slider-runnable-track {
+:is(#dial, .sky-range)::-webkit-slider-runnable-track {
   height: 10px;
   border-radius: 1px;
   background:
@@ -1039,7 +1039,7 @@ body:has(#nocam:not([hidden])) #stageBar {
     inset 2px 2px var(--well-shade),
     inset -2px -2px var(--well-lit);
 }
-#dial::-webkit-slider-thumb {
+:is(#dial, .sky-range)::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 22px;
@@ -1053,7 +1053,7 @@ body:has(#nocam:not([hidden])) #stageBar {
     0 2px 6px rgba(0, 0, 0, 0.55);
   transition: transform 110ms var(--ease), background-color 110ms var(--ease);
 }
-#dial:active::-webkit-slider-thumb {
+:is(#dial, .sky-range):active::-webkit-slider-thumb {
   background: var(--amber);
   transform: scale(1.06);
   box-shadow:
@@ -1061,7 +1061,7 @@ body:has(#nocam:not([hidden])) #stageBar {
     inset -2px -2px var(--amber-shade),
     0 2px 8px rgba(0, 0, 0, 0.6);
 }
-#dial::-moz-range-track {
+:is(#dial, .sky-range)::-moz-range-track {
   height: 10px;
   border-radius: 1px;
   background: var(--well);
@@ -1069,12 +1069,12 @@ body:has(#nocam:not([hidden])) #stageBar {
     inset 2px 2px var(--well-shade),
     inset -2px -2px var(--well-lit);
 }
-#dial::-moz-range-progress {
+:is(#dial, .sky-range)::-moz-range-progress {
   height: 10px;
   border-radius: 1px;
   background: var(--amber);
 }
-#dial::-moz-range-thumb {
+:is(#dial, .sky-range)::-moz-range-thumb {
   width: 22px;
   height: 26px;
   border: 0;
@@ -2381,6 +2381,16 @@ body:not([data-screen="camera"]) #brand,
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-dim);
+}
+.sky-row > output {
+  flex: none;
+  width: 78px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--amber);
 }
 .sky-row > div {
   position: relative;

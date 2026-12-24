@@ -8,7 +8,7 @@ const nat = (() => {
   const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, eisOk: true, maxFps: 60, cameras: 2, open: async () => null };
   if (!P) return N;
   const shutters = [];
-  let listening = false, firstFrame = null, lastSpec = "", cfg = "", sentCtl = {}, facing = "user", thumbsAt = 0;
+  let listening = false, firstFrame = null, lastSpec = "", cfg = "", slack = 0, sentCtl = {}, facing = "user", thumbsAt = 0;
   const ids = new Map(), sent = new Set(), store = new Map();
 
   const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
@@ -69,6 +69,7 @@ const nat = (() => {
     if (listening) return; listening = true;
     P.addListener("proxy", async m => {
       if (m.camera != null) N.rate = { camera: m.camera, drawn: m.drawn, steady: m.steady, eis: !!m.eis };
+      if (m.iso && m.time) N.meter = { iso: m.iso, time: m.time };
       if (!N.on) return; const s = N.track;
       try { const im = new Image(); im.src = "data:image/jpeg;base64," + m.jpeg; await im.decode(); if (s !== N.track || !N.on) return;
         if (proxy.width !== im.width || proxy.height !== im.height) { proxy.width = im.width; proxy.height = im.height; }
@@ -83,7 +84,7 @@ const nat = (() => {
     P.addListener("recordError", () => { if (rec?.native) { rec.failed = true; rec.stop(); } });
   }
 
-  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois && st.mode !== "astro" }); // on a tripod, a moving lens only adds blur
+  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois });
   // a phone that can't start its camera with steadying on still gets a camera
   async function start(want) {
     try { await begin(want); }
@@ -93,11 +94,11 @@ const nat = (() => {
     }
   }
   async function begin(want) {
-    lastSpec = ""; N.live = false; sentCtl = {}; cfg = JSON.stringify(want);
+    lastSpec = ""; N.live = false; N.meter = null; sentCtl = {}; cfg = JSON.stringify(want);
     let late; const seen = new Promise((ok, no) => { firstFrame = ok; late = no; });
     N.info = await P.open(want); N.maxFps = N.info.maxFps; N.cameras = N.info.cameras; if (typeof syncSteadyUI === "function") syncSteadyUI();
     // counted from here, so answering the permission question slowly doesn't look like a broken camera
-    const timer = setTimeout(() => late(Error("no picture from the camera")), 6000);
+    const timer = setTimeout(() => late(Error("no picture from the camera")), 6000 + slack); slack = 0;
     try { await seen; } finally { clearTimeout(timer); } firstFrame = null;
   }
 
@@ -121,13 +122,16 @@ const nat = (() => {
         if (N.track !== t) return; syncVidSpecUI(); dirty = true; }
       const msg = {}, put = (name, key, v) => { const j = JSON.stringify(v ?? null); if (j !== (sentCtl[key] ?? "null")) { sentCtl[key] = j; msg[name] = v ?? null; } };
       put("zoom", "zoom", k.zoom); put("torch", "torch", k.torch); put("focus", "focus", k.pointsOfInterest?.[0]); put("ev", "ev", k.exposureCompensation);
-      const m = {}; if (k.exposureMode === "manual" && k.iso && k.exposureTime) { m.iso = Math.round(k.iso); m.time = k.exposureTime; } if (k.focusMode === "manual" && k.focusDistance) m.distance = k.focusDistance; if (st.mode === "astro") m.night = true;
+      const m = {}; if (k.exposureMode === "manual" && k.iso && k.exposureTime) { m.iso = Math.round(k.iso); m.time = k.exposureTime; } if (k.focusMode === "manual" && k.focusDistance) m.distance = k.focusDistance; if (st.mode === "astro") { m.still = true; if (skyShooting) m.night = true; } // still: on a tripod, a moving lens only adds blur
       put("manual", "manual", Object.keys(m).length ? m : undefined); if (msg.manual === null) msg.manual = {};
       for (const n of ["zoom", "torch", "ev"]) if (msg[n] === null) delete msg[n];
       if (Object.keys(msg).length) { const r = await P.control(msg); if (r.zoom) set.zoom = r.zoom; }
     };
     return t;
   }
+
+  // the next change starts the camera again; t is the shutter in seconds it may still be busy with
+  N.renew = t => { cfg = ""; slack = t * 4000; };
 
   /** Opens the camera, or returns null to use the browser's camera instead. */
   N.open = async size => {
