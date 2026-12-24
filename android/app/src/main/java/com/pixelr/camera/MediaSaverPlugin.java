@@ -331,6 +331,25 @@ public class MediaSaverPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/adityaacharya7/pixelr/")) {
+            call.reject("Unsupported URL");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getActivity().startActivity(view);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Failed to open link: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
     public void setVolumeShutter(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
         if (getActivity() instanceof MainActivity) {

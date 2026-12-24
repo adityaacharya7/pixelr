@@ -1,8 +1,8 @@
 "use strict";
 /* Tactile Y2K digicam + Minecraft hardware sound effects (pure Web Audio, zero assets). */
 const sfx = (() => {
-  let ctx = null, noiseBuf = null, enabled = true, lastDial = 0;
-  try { enabled = localStorage.sfx !== "0"; } catch { }
+  let ctx = null, noiseBuf = null, enabled = true, hapticsOn = true, lastDial = 0;
+  try { enabled = localStorage.sfx !== "0"; hapticsOn = localStorage.haptics !== "0"; } catch { }
 
   function ensure() {
     if (!enabled) return null;
@@ -51,7 +51,7 @@ const sfx = (() => {
 
   const noMotion = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
   function vibe(style = "light") {
-    if (noMotion()) return;
+    if (!hapticsOn || noMotion()) return;
     const ms = window.Capacitor?.Plugins?.MediaSaver;
     if (window.Capacitor?.isNativePlatform?.() && ms?.haptic) {
       ms.haptic({ style }).catch(() => { });
@@ -68,6 +68,12 @@ const sfx = (() => {
       enabled = !!v;
       try { localStorage.sfx = enabled ? "1" : "0"; } catch { }
       if (enabled) this.click();
+    },
+    get haptics() { return hapticsOn; },
+    set haptics(v) {
+      hapticsOn = !!v;
+      try { localStorage.haptics = hapticsOn ? "1" : "0"; } catch { }
+      if (hapticsOn) vibe("light");
     },
     vibe,
 

@@ -4,7 +4,12 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, mirror: true, photoMax: 2400, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+try {
+  st.mirror = localStorage.mirror !== "0";
+  const pm = +localStorage.photoMax; if ([1280, 1600, 2400].includes(pm)) st.photoMax = pm;
+  if (localStorage.defaultFacing === "environment") st.facing = "environment";
+} catch { }
 const TIMERS = [0, 3, 5, 10, 15, 30];
 let hasHwTorch = false;
 const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
@@ -25,7 +30,8 @@ const ICONS = {
   sound: "...#...#./..##.#..#/####..#.#/####..#.#/####..#.#/####..#.#/..##.#..#/...#...#./.........",
   mute: "...#...../..##...../####.#.#./####..#../####..#../####.#.#./..##...../...#...../.........",
   star: "....#..../....#..../.#######./..#####../...###.../..##.##../.##...##./.#.....#./.........",
-  dice: "#########/#.......#/#.##....#/#.##....#/#...#...#/#....##.#/#....##.#/#.......#/#########"
+  dice: "#########/#.......#/#.##....#/#.##....#/#...#...#/#....##.#/#....##.#/#.......#/#########",
+  gear: "...###.../.#..#..#./..#####../.##...##./###...###/.##...##./..#####../.#..#..#./...###..."
 };
 function icon(b, name) { const rows = ICONS[name].split("/"), w = Math.max(...rows.map(r => r.length)); let s = "";
   rows.forEach((r, y) => [...r].forEach((c, x) => c === "#" && (s += `<path d="M${x} ${y}h1.02v1.02h-1.02z"/>`)));
@@ -37,7 +43,7 @@ document.querySelectorAll("[data-i]").forEach(b => icon(b, b.dataset.i));
 const src = () => st.screen === "image" ? picture : vid;
 const dims = s => s === vid ? [vid.videoWidth, vid.videoHeight] : [s?.width || 0, s?.height || 0];
 const ready = () => st.screen === "image" ? !!picture : vid.readyState >= 2 && vid.videoWidth > 0;
-const mirrored = () => st.screen === "camera" && st.facing !== "environment";
+const mirrored = () => st.screen === "camera" && st.facing !== "environment" && st.mirror;
 function framing(plain) { const [w, h] = dims(src()); let a = w / h; const want = SHAPES[st.aspect][1] || a;
   let cw = 1, ch = 1; if (want < a) cw = want / a; else ch = a / want; let x = (1 - cw) / 2; let y = (1 - ch) / 2; if (!plain) { const z = digital(), w0 = cw, h0 = ch; cw /= z; ch /= z; x += (w0 - cw) / 2 * (1 + st.pan[0]); y += (h0 - ch) / 2 * (1 + st.pan[1]); } return { aspect: want, crop: mirrored() ? [x + cw, y, -cw, ch] : [x, y, cw, ch] }; }
 
@@ -139,7 +145,7 @@ function syncMenuDot() { $("menuBtn").classList.toggle("has-active", !!(st.timer
 function setMenu(open) { $("camMenu").hidden = !open; $("menuBtn").setAttribute("aria-expanded", open); if (!open) $("gridmenu").hidden = true; }
 $("menuBtn").onclick = () => { sfx.click(); setMenu($("camMenu").hidden); };
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("camMenu").hidden) setMenu(false); });
-function syncSfx() { icon($("sfxBtn"), sfx.on ? "sound" : "mute"); $("sfxBtn").setAttribute("aria-pressed", sfx.on); $("sfxBtn").setAttribute("aria-label", sfx.on ? "Camera sounds: on" : "Camera sounds: muted"); }
+function syncSfx() { icon($("sfxBtn"), sfx.on ? "sound" : "mute"); $("sfxBtn").setAttribute("aria-pressed", sfx.on); $("sfxBtn").setAttribute("aria-label", sfx.on ? "Camera sounds: on" : "Camera sounds: muted"); if ($("setSfx")) $("setSfx").checked = sfx.on; }
 syncSfx();
 $("sfxBtn").onclick = () => { sfx.on = !sfx.on; syncSfx(); };
 
@@ -245,7 +251,7 @@ let snapping = false;
 async function photo() { if (snapping || !ready()) return; snapping = true;
   try {
     const s = src(), [w, h] = dims(s);
-    const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : 2400);
+    const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : st.photoMax);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg");
   } finally { snapping = false; } }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
@@ -602,6 +608,7 @@ addEventListener("pixelr:volume", () => {
   $("shutter").click();
 });
 window.__pixelrBack = () => {
+  if ($("settings").open) { $("settings").close(); return true; }
   if ($("texbox").open) { $("texbox").close(); return true; }
   if ($("result").open) { $("result").close(); return true; }
   if ($("gal").open) { $("gal").close(); return true; }
@@ -609,6 +616,113 @@ window.__pixelrBack = () => {
   if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); return true; }
   if (st.screen !== "camera") { leave(); return true; }
   return false;
+};
+
+/* ---------- Settings & In-App Updater ---------- */
+const REPO_RELEASES_PAGE = "https://github.com/adityaacharya7/pixelr/releases/latest";
+const REPO_RELEASES_API = "https://api.github.com/repos/adityaacharya7/pixelr/releases/latest";
+let latestApkUrl = "";
+function openExternal(u) {
+  const ms = window.Capacitor?.Plugins?.MediaSaver;
+  if (nativeApp && ms?.openUrl) {
+    ms.openUrl({ url: u }).catch(() => window.open(u, "_blank", "noopener"));
+  } else {
+    window.open(u, "_blank", "noopener");
+  }
+}
+function syncSettingsUI() {
+  $("setSfx").checked = sfx.on;
+  $("setHaptics").checked = sfx.haptics;
+  $("setMirror").checked = st.mirror;
+  $("setAutoRow").hidden = iOS;
+  $("setAutoSave").checked = $("autoSave").checked;
+  let defF = "user"; try { if (localStorage.defaultFacing === "environment") defF = "environment"; } catch { }
+  document.querySelectorAll("#setQuality button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.q === st.photoMax));
+  document.querySelectorAll("#setFacing button").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === defF));
+  document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
+  const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}`;
+  $("setReset").textContent = "Reset all settings";
+}
+$("setBtn").onclick = () => {
+  sfx.click(); setMenu(false); syncSettingsUI();
+  if (!$("settings").open) $("settings").showModal();
+  syncVolumeShutter();
+};
+$("setClose").onclick = () => { sfx.click(); $("settings").close(); };
+$("settings").onclose = () => { syncVolumeShutter(); dirty = true; };
+$("setSfx").onchange = e => { sfx.on = e.target.checked; syncSfx(); };
+$("setHaptics").onchange = e => { sfx.haptics = e.target.checked; };
+$("setMirror").onchange = e => { sfx.click(); st.mirror = e.target.checked; try { localStorage.mirror = st.mirror ? "1" : "0"; } catch { } dirty = true; };
+$("setAutoSave").onchange = e => { $("autoSave").checked = e.target.checked; $("autoSave").dispatchEvent(new Event("change")); };
+document.querySelectorAll("#setQuality button").forEach(b => b.onclick = () => {
+  sfx.click(); st.photoMax = +b.dataset.q;
+  try { localStorage.photoMax = st.photoMax; } catch { }
+  syncSettingsUI();
+});
+document.querySelectorAll("#setFacing button").forEach(b => b.onclick = () => {
+  sfx.click(); const f = b.dataset.f;
+  try { localStorage.defaultFacing = f; } catch { }
+  syncSettingsUI();
+  if (st.screen === "camera" && !rec && st.facing !== f) { st.facing = f; openCamera(); }
+});
+document.querySelectorAll("#setFrame button").forEach(b => b.onclick = () => {
+  sfx.click(); wmFrame = b.dataset.frame; saveWmPrefs(); syncSettingsUI();
+});
+$("updCheck").onclick = async () => {
+  sfx.click();
+  const btn = $("updCheck"); btn.disabled = true; btn.textContent = "Checking…";
+  $("updStatus").textContent = "Checking GitHub Releases…";
+  try {
+    const r = await fetch(REPO_RELEASES_API, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+    if (!r.ok) throw Error(`HTTP ${r.status}`);
+    const rel = await r.json();
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const apk = assets.find(a => a.name === "pixelr.apk") || assets.find(a => /\.apk$/i.test(a.name));
+    if (!apk) {
+      $("updStatus").textContent = "No APK asset found on the latest release yet.";
+      $("updGet").hidden = true;
+      return;
+    }
+    latestApkUrl = apk.browser_download_url;
+    const mb = (apk.size / (1024 * 1024)).toFixed(1);
+    const m = String(rel.name || rel.body || "").match(/Build\s*#(\d+)/i);
+    const remoteBuild = m ? +m[1] : 0;
+    const localBuild = (window.PIXELR_BUILD && window.PIXELR_BUILD.build) || 0;
+    const label = rel.name || apk.name;
+    if (remoteBuild && localBuild && remoteBuild <= localBuild) {
+      $("updStatus").textContent = `You're up to date (${label} · ${mb} MB).`;
+      $("updGet").textContent = `Re-download (${mb} MB)`;
+    } else if (remoteBuild && localBuild && remoteBuild > localBuild) {
+      $("updStatus").textContent = `Update available: ${label} (${mb} MB).`;
+      $("updGet").textContent = `Download update (${mb} MB)`;
+    } else {
+      $("updStatus").textContent = `Latest release: ${label} (${mb} MB).`;
+      $("updGet").textContent = `Download APK (${mb} MB)`;
+    }
+    $("updGet").hidden = false;
+  } catch (e) {
+    console.warn(e);
+    $("updStatus").textContent = "Couldn't check for updates right now. Check your connection or open Releases.";
+  } finally {
+    btn.disabled = false; btn.textContent = "Check updates";
+  }
+};
+$("updGet").onclick = () => { sfx.click(); if (latestApkUrl) openExternal(latestApkUrl); };
+$("updReleases").onclick = () => { sfx.click(); openExternal(REPO_RELEASES_PAGE); };
+$("setReset").onclick = () => {
+  sfx.click();
+  const b = $("setReset");
+  if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
+  try {
+    ["sfx", "haptics", "mirror", "photoMax", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+  } catch { }
+  sfx.on = true; sfx.haptics = true; st.mirror = true; st.photoMax = 2400; wmFrame = "none";
+  st.grid = 0; markGrid(); drawGrid();
+  $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = true;
+  $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
+  syncSfx(); setShape(0, false); syncSettingsUI();
+  toast("Settings reset to defaults.", 2200);
 };
 
 function boot() { try { eng = new Engine(view); requestAnimationFrame(tick); openCamera(); loadPack().then(p => p && !packName && applyPack(p.tiles, p.name)).catch(() => { }); } catch (e) { console.error(e); toast("This browser can't run the effects. Update it, or try Chrome or Safari.", 0); } }

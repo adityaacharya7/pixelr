@@ -6,6 +6,8 @@ www/
 .DS_Store
 Thumbs.db
 *.apk
+*.keystore
+*.jks
 android/.gradle/
 android/build/
 android/app/build/

@@ -11,6 +11,7 @@ const files = [
   "looks.js",
   "films.js",
   "packs.js",
+  "build-info.js",
   "sfx.js",
   "app.js",
   "mp4.js",

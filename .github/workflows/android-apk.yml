@@ -27,41 +27,83 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Stamp build version metadata
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_NUM="${GITHUB_RUN_NUMBER}"
+          VERSION="1.0.${BUILD_NUM}"
+          cat <<EOF > build-info.js
+          "use strict";
+          window.PIXELR_BUILD = { version: "${VERSION}", build: ${BUILD_NUM}, sha: "${SHORT_SHA}" };
+          EOF
+          echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+
       - name: Install dependencies and sync Capacitor
         run: |
           npm ci
           npm run cap:sync
 
-      - name: Build Debug APK
+      - name: Prepare signing keystore (if configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$GITHUB_WORKSPACE/android/app/release.keystore"
+            echo "HAS_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "PIXELR_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "HAS_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "PIXELR_KEYSTORE_PATH=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android APK
         working-directory: android
+        env:
+          PIXELR_VERSION_CODE: ${{ env.BUILD_NUM }}
+          PIXELR_VERSION_NAME: ${{ env.VERSION }}
+          PIXELR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          PIXELR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          PIXELR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Copy APK with clean filename
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk pixelr-debug.apk
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../pixelr.apk
+            echo "APK_FILE=pixelr.apk" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../pixelr-debug.apk
+            echo "APK_FILE=pixelr-debug.apk" >> "$GITHUB_ENV"
+          fi
 
       - name: Upload Pixelr APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: pixelr-android-apk
-          path: pixelr-debug.apk
+          path: ${{ env.APK_FILE }}
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="Latest Android APK build from commit \`${SHORT_SHA}\`.
+          SIGN_NOTE=$([ "$HAS_KEYSTORE" = "true" ] && echo "Signed release APK (supports in-place updates)." || echo "Debug APK (configure KEYSTORE_BASE64 secret for in-place updates).")
+          NOTES="Version **v${VERSION}** (Build #${BUILD_NUM}, commit \`${SHORT_SHA}\`).
 
-          Tap **pixelr-debug.apk** below to download and install directly on Android."
+          ${SIGN_NOTE}
+
+          Tap **${APK_FILE}** below to download and install on Android."
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest pixelr-debug.apk --clobber
-            gh release edit latest --target "$GITHUB_SHA" --notes "$NOTES"
+            if [ "$HAS_KEYSTORE" = "true" ]; then
+              gh release delete-asset latest pixelr-debug.apk --yes >/dev/null 2>&1 || true
+            fi
+            gh release upload latest "${APK_FILE}" --clobber
+            gh release edit latest --target "$GITHUB_SHA" --title "Pixelr v${VERSION} (Build #${BUILD_NUM})" --notes "$NOTES"
           else
-            gh release create latest pixelr-debug.apk \
+            gh release create latest "${APK_FILE}" \
               --target "$GITHUB_SHA" \
-              --title "Pixelr Android APK (Latest)" \
+              --title "Pixelr v${VERSION} (Build #${BUILD_NUM})" \
               --notes "$NOTES"
           fi

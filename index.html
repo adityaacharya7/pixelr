@@ -32,6 +32,7 @@
       <button class="m-btn" id="gridBtn" data-i="grid" aria-label="Grid lines" aria-pressed="false"><span class="m-ico"></span><span class="m-lbl">Grid</span></button>
       <button class="m-btn" id="sfxBtn" data-i="sound" aria-label="Camera sounds" aria-pressed="true"><span class="m-ico"></span><span class="m-lbl">Sounds</span></button>
     </div>
+    <button class="m-btn m-full" id="setBtn" data-i="gear" aria-label="Camera and app settings"><span class="m-ico"></span><span class="m-lbl">Settings &amp; Updates</span></button>
     <div id="gridmenu" role="group" aria-label="Grid lines" hidden></div>
   </div>
   <canvas id="histo" width="128" height="48" aria-hidden="true"></canvas>
@@ -113,9 +114,64 @@
   <button class="big plain" id="texClose">Close</button>
   <small>The file is read on this device and never uploaded.</small>
 </dialog>
+<dialog id="settings" aria-labelledby="setTitle">
+  <header>
+    <button class="slot" id="setClose" data-i="close" aria-label="Close settings"></button>
+    <h2 id="setTitle">Settings</h2>
+  </header>
+  <div id="setBody">
+    <section class="set-group">
+      <h3>Camera</h3>
+      <label class="set-row"><span>Camera sounds</span><input type="checkbox" role="switch" class="sw" id="setSfx"></label>
+      <label class="set-row"><span>Haptic feedback</span><input type="checkbox" role="switch" class="sw" id="setHaptics"></label>
+      <label class="set-row"><span>Mirror front selfies</span><input type="checkbox" role="switch" class="sw" id="setMirror"></label>
+      <div class="set-stack">
+        <span class="set-lbl">Photo quality</span>
+        <div class="seg" id="setQuality" role="group" aria-label="Photo quality">
+          <button type="button" data-q="1280" aria-pressed="false">1280px</button>
+          <button type="button" data-q="1600" aria-pressed="false">1600px</button>
+          <button type="button" data-q="2400" aria-pressed="true">2400px</button>
+        </div>
+      </div>
+      <div class="set-stack">
+        <span class="set-lbl">Default camera</span>
+        <div class="seg" id="setFacing" role="group" aria-label="Default camera">
+          <button type="button" data-f="user" aria-pressed="true">Front</button>
+          <button type="button" data-f="environment" aria-pressed="false">Rear</button>
+        </div>
+      </div>
+    </section>
+    <section class="set-group">
+      <h3>Storage &amp; Prints</h3>
+      <label class="set-row" id="setAutoRow"><span>Auto-save to phone</span><input type="checkbox" role="switch" class="sw" id="setAutoSave"></label>
+      <div class="set-stack">
+        <span class="set-lbl">Default print frame</span>
+        <div class="seg" id="setFrame" role="group" aria-label="Default print frame">
+          <button type="button" data-frame="none" aria-pressed="true">Clean</button>
+          <button type="button" data-frame="stamp" aria-pressed="false">Stamp</button>
+          <button type="button" data-frame="polaroid" aria-pressed="false">Polaroid</button>
+          <button type="button" data-frame="film35" aria-pressed="false">35mm</button>
+        </div>
+      </div>
+    </section>
+    <section class="set-group">
+      <h3>App &amp; Updates</h3>
+      <p id="setVer" class="set-meta"></p>
+      <p id="updStatus" class="set-status" role="status">Check GitHub Releases for the latest Android APK.</p>
+      <div class="row">
+        <button type="button" class="big" id="updCheck">Check updates</button>
+        <button type="button" class="big go" id="updGet" hidden>Download APK</button>
+      </div>
+      <button type="button" class="big plain" id="updReleases">Open Releases page</button>
+    </section>
+    <div class="set-foot">
+      <button type="button" class="big plain" id="setReset">Reset all settings</button>
+    </div>
+  </div>
+</dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 <video id="vid" playsinline muted></video>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="sfx.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
 </body>
 </html>

@@ -51,6 +51,6 @@ $("shot").addEventListener("pointerup", e => { if (!sx || shown.at < 0) return; 
 addEventListener("keydown", e => { if (!$("result").open || shown.at < 0 || e.target.closest("input,textarea,[contenteditable]")) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });
 
 /* auto-save switch */
-$("autoSave").checked = autoSave; $("autoSave").onchange = e => { sfx.click(); autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
+$("autoSave").checked = autoSave; $("autoSave").onchange = e => { sfx.click(); autoSave = e.target.checked; if ($("setAutoSave")) $("setAutoSave").checked = autoSave; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
 $("autoRow").hidden = iOS; $("galNote").textContent = nativeApp ? "Auto-saved pix go straight to your Gallery's Pixelr album." : iOS ? "iPhone doesn't let websites save to Photos by themselves. Tap Select, choose some, then Save or share to add them to Photos." : android ? "Auto-saved pix go to Downloads, which your phone's gallery shows as an album." : "Auto-saved pix go to your downloads folder.";
 galList().then(l => { lastId = l[0]?.id || 0; galFace(l[0]); }).catch(() => { });
