@@ -2,31 +2,73 @@
 /* Camera hardware, zoom, tap to focus, composition grids and the adjust panel. Loaded after app.js. */
 
 /* ---------- hardware controls, only where the phone's browser offers them ---------- */
-const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1 };
+const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1, zMin: 1, zMax: 1 };
 async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again = true; return true; } hw.busy = true; let ok = true;
-  do { hw.again = false; const t = hw.track, want = { ...hw.cons }; try { await t.applyConstraints({ advanced: [want] }); if (t === hw.track && want.zoom) hw.zoom = Math.min(1, want.zoom / hw.unit); } catch (e) { console.warn(e); ok = false; } } while (hw.again);
+  do { hw.again = false; const t = hw.track, want = { ...hw.cons }; try { await t.applyConstraints({ advanced: [want] });
+      if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = Math.max(hw.zMin, Math.min(hw.zMax, (got ?? want.zoom) / hw.unit)); }
+    } catch (e) { console.warn(e); ok = false; if (t === hw.track && !hw.again && want.zoom !== undefined) { const got = t.getSettings?.().zoom; hw.zoom = got ? got / hw.unit : 1; } } } while (hw.again);
   hw.busy = false; dirty = true; return ok; }
 function camSet(o) { for (const k in o) o[k] === undefined ? delete hw.cons[k] : hw.cons[k] = o[k]; return camPush(); }
 const has = (k, v) => Array.isArray(hw.caps[k]) && hw.caps[k].includes(v);
 const range = k => { const c = hw.caps[k]; return c && typeof c === "object" && c.max > c.min ? c : null; };
-function camReady(track) { hw.track = track; hw.caps = track?.getCapabilities?.() || {}; hw.cons = {}; hw.zoom = 1; const z = range("zoom"); hw.unit = z && z.min >= 10 ? z.min : 1; st.meter = 1;
-  const s = track?.getSettings?.() || {}; if (z) hw.cons.zoom = Math.max(z.min, hw.unit); if (has("focusMode", "continuous")) hw.cons.focusMode = "continuous"; if (has("exposureMode", "continuous")) hw.cons.exposureMode = "continuous";
-  if (Object.keys(hw.cons).length) camPush(); pro = {}; proFrom = s; resetZoom(); if (!$("adjbox").hidden) buildKnobs(); }
+function camReady(track) { hw.track = track; hw.caps = track?.getCapabilities?.() || {}; hw.cons = {}; hw.zoom = 1;
+  const z = range("zoom"), s = track?.getSettings?.() || {};
+  // Detect hardware 1x unit: Android percentage (>=10), iOS multi-cam (min=1, default 1x=2), or standard (1)
+  hw.unit = !z ? 1 : z.min >= 10 ? z.min : (z.min === 1 && s.zoom > 1.2 && s.zoom <= 2.5) ? s.zoom : 1;
+  hw.zMin = z ? z.min / hw.unit : 1;
+  hw.zMax = z ? z.max / hw.unit : 1;
+  st.meter = 1;
+  if (z) hw.cons.zoom = Math.min(z.max, Math.max(z.min, hw.unit));
+  if (has("focusMode", "continuous")) hw.cons.focusMode = "continuous";
+  if (has("exposureMode", "continuous")) hw.cons.exposureMode = "continuous";
+  if (Object.keys(hw.cons).length) camPush(); pro = {}; proFrom = s; lastHwZoomSent = hw.cons.zoom || 0; resetZoom(); if (!$("adjbox").hidden) buildKnobs(); }
 
-/* ---------- zoom ----------
-   Done on the picture itself, so it follows your fingers exactly. The lens answers late, which made
-   zoom jump and spring back, so it is only used to switch to a wide lens below 1x (and in Pro mode). */
-const wide = () => { const z = st.screen === "camera" && range("zoom"); return z && z.min / hw.unit < .95 ? z.min / hw.unit : 0; };
-const zMin = () => wide() || 1, zMax = () => 10;
+/* ---------- hybrid optical + digital zoom ----------
+   Uses real hardware lens zoom (Ultra-Wide <1x, Main 1x, Telephoto 2x/3x/5x+ on iOS & Android)
+   across [hw.zMin, hw.zMax] with zero digital overlap, and seamlessly adds digital crop beyond hw.zMax. */
+const hasHwZoom = () => st.screen === "camera" && !!range("zoom") && hw.zMax > hw.zMin;
+const wide = () => st.screen === "camera" && hw.zMin < .95 ? hw.zMin : 0;
+const zMin = () => wide() || 1, zMax = () => st.screen === "camera" ? Math.max(10, Math.min(20, Math.round(hw.zMax))) : 10;
 const digital = () => Math.max(1, st.zoom / (st.screen === "camera" ? hw.zoom : 1));
-let onWide = false, zoomRun = 0;
-function setZoom(v) { st.zoom = Math.min(zMax(), Math.max(zMin(), v)); if (st.zoom <= 1) st.pan = [0, 0];
-  const w = wide(), want = !!w && (st.zoom < .9 || (onWide && st.zoom < 1)); if (want !== onWide) { onWide = want; if (range("zoom")) camSet({ zoom: want ? range("zoom").min : pro.zoom ?? hw.unit }); }
-  $("zoom").textContent = +st.zoom.toFixed(1) + "×"; $("zoom").setAttribute("aria-label", `Zoom, now ${st.zoom.toFixed(1)} times`); touched = performance.now(); dirty = true; }
-function resetZoom() { zoomRun++; onWide = false; st.pan = [0, 0]; setZoom(1); }
-// button taps glide to the new zoom; never past it
-function zoomTo(v) { const run = ++zoomRun, a = st.zoom, t0 = performance.now(); if (calm || a < 1 || v < 1) return setZoom(v); const f = now => { if (run !== zoomRun) return; const t = Math.min(1, Math.max(0, (now - t0) / 180)); setZoom(a * (v / a) ** (1 - (1 - t) ** 3)); if (t < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }
-$("zoom").onclick = () => { const s = [...(wide() ? [wide()] : []), 1, 2, 3, 5], next = s.find(v => v > st.zoom + .05) ?? s[0]; sfx.zoom(next > st.zoom); zoomTo(next); };
+let zoomRun = 0, lastHwZoomSent = 0;
+function setZoom(v, fromPro = false) {
+  st.zoom = Math.min(zMax(), Math.max(zMin(), v));
+  if (st.zoom <= 1) st.pan = [0, 0];
+  if (hasHwZoom()) {
+    const z = range("zoom");
+    const wantLens = Math.min(hw.zMax, Math.max(hw.zMin, st.zoom));
+    let raw = wantLens * hw.unit;
+    if (z.step > 0) raw = z.min + Math.round((raw - z.min) / z.step) * z.step;
+    raw = +Math.min(z.max, Math.max(z.min, raw)).toFixed(4);
+    // Match hw.zoom immediately so digital() stays 1x inside optical range (zero double-zoom jump)
+    hw.zoom = raw / hw.unit;
+    if (!fromPro && Math.abs(raw - lastHwZoomSent) >= Math.max(z.step || 0.01, 0.02)) {
+      lastHwZoomSent = raw;
+      if (pro.zoom !== undefined) pro.zoom = raw;
+      camSet({ zoom: raw });
+    }
+  } else {
+    hw.zoom = 1;
+  }
+  $("zoom").textContent = +st.zoom.toFixed(1) + "×";
+  $("zoom").setAttribute("aria-label", `Zoom, now ${st.zoom.toFixed(1)} times`);
+  if (!fromPro && !$("adjbox").hidden && knob === "zoom") syncKnob();
+  touched = performance.now(); dirty = true;
+}
+function resetZoom() { zoomRun++; st.pan = [0, 0]; setZoom(1); }
+// hardware optical steps switch cleanly without intermediate constraint spam; digital-only smoothly eases
+function zoomTo(v) {
+  const run = ++zoomRun, a = st.zoom, t0 = performance.now();
+  if (calm || (hasHwZoom() && v <= hw.zMax + .05 && a <= hw.zMax + .05)) return setZoom(v);
+  const f = now => { if (run !== zoomRun) return; const t = Math.min(1, Math.max(0, (now - t0) / 180)); setZoom(a * (v / a) ** (1 - (1 - t) ** 3)); if (t < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+$("zoom").onclick = () => {
+  const base = [...(wide() ? [wide()] : []), 1, 2, 3, 5];
+  if (hasHwZoom() && hw.zMax >= 9.5) base.push(10);
+  const next = base.find(v => v > st.zoom + .05) ?? base[0];
+  sfx.zoom(next > st.zoom); zoomTo(next);
+};
 const middle = () => { const p = [...fingers.values()], r = view.getBoundingClientRect(); return [((p[0].x + p[1].x) / 2 - r.left) / r.width, ((p[0].y + p[1].y) / 2 - r.top) / r.height]; };
 function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); if (st.screen === "camera" || st.zoom <= 1) return;
   // on uploads, keep the spot between your fingers under your fingers
@@ -124,17 +166,17 @@ function syncKnob() { const h = hwKnobs().find(k => k[0] === knob), s = SOFTWARE
   $("dial").value = pos; $("dial").style.setProperty("--pct", pos + "%"); $("dial").step = h ? .5 : 1; $("dial").setAttribute("aria-label", (h || s)[1]); $("dial").setAttribute("aria-valuetext", text); $("dialVal").textContent = text; $("aReset").textContent = h ? "Auto" : "Reset"; $("aReset").disabled = h ? auto : false;
   for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "strength" ? st.strength !== 100 : k === "size" ? (st.sizes[st.fx.id] ?? 50) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
   $("proNote").hidden = !(st.mode === "pro" && st.screen === "camera" && !hwKnobs().length); }
-$("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[0] === knob); sfx.dial(v); if (h) { pro[knob] = toVal(knob, v); if (knob === "zoom") { pro.zoom = Math.max(hw.unit, pro.zoom); if (onWide) { onWide = false; st.zoom = 1; } } const o = { ...h[4], [knob]: pro[knob] };
+$("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[0] === knob); sfx.dial(v); if (h) { pro[knob] = toVal(knob, v); if (knob === "zoom") { lastHwZoomSent = pro.zoom; setZoom(pro.zoom / hw.unit, true); } const o = { ...h[4], [knob]: pro[knob] };
     if (h[5] === "exposureMode") for (const k of ["iso", "exposureTime"]) if (range(k)) { const s = pro[k] ?? proFrom[k]; if (s) o[k] = s; } if (h[5] === "focusMode") { clearTimeout(focusT); o.pointsOfInterest = undefined; } camSet(o); }
   else if (knob === "strength") st.strength = v; else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
-$("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? (onWide ? range("zoom").min : hw.unit) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); camSet(o); }
+$("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? Math.min(range("zoom").max, Math.max(range("zoom").min, hw.unit)) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); if (knob === "zoom") { lastHwZoomSent = o.zoom; setZoom(1, true); } camSet(o); }
   else if (knob === "strength") st.strength = 100; else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
 function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
 $("adjust").onclick = () => { sfx.click(); showAdj($("adjbox").hidden); }; $("aDone").onclick = () => { sfx.click(); showAdj(false); refreshThumbs(); };
 function resetProHw() {
   if (!Object.keys(pro).length && !hw.cons.pointsOfInterest) return;
   pro = {};
-  hw.cons = { ...(hw.cons.zoom ? { zoom: onWide ? range("zoom").min : hw.unit } : {}), ...(hw.cons.torch !== undefined ? { torch: hw.cons.torch } : {}) };
+  hw.cons = { ...(hw.cons.zoom ? { zoom: hw.cons.zoom } : {}), ...(hw.cons.torch !== undefined ? { torch: hw.cons.torch } : {}) };
   for (const k of ["focusMode", "exposureMode", "whiteBalanceMode"]) if (has(k, "continuous")) hw.cons[k] = "continuous";
   if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min);
   camPush();

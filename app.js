@@ -1121,6 +1121,13 @@ addEventListener("keydown", e => {
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
   {
+    build: 17,
+    label: "v1.0.17",
+    items: [
+      ["Optical Ultra-Wide & Telephoto zoom:", "Pinch and zoom buttons now engage your phone's real hardware lenses (0.5× Ultra-Wide, 1× Main, 2×/3×/5×/10× Telephoto) on supported iPhone and Android cameras, with smooth digital zoom beyond the lens max."]
+    ]
+  },
+  {
     build: 16,
     label: "v1.0.16",
     items: [
