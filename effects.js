@@ -10,6 +10,8 @@ float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 S(vec2 p,float w){return textureLod(src,p/R,log2(max(w,1.))).rgb;}
 vec3 K(vec2 m){vec3 a=S(m,C.x*.7);return clamp(a+(a-S(m,C.x*3.))*.4,0.,1.);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+// where this moment's grain is taken from: a random spot 24 times a second. Adding time itself would make the grain slide across the picture
+vec2 jit(){float t=floor(T*24.);return floor(vec2(h21(vec2(t,3.7)),h21(vec2(t+.5,71.3)))*vec2(509.,521.));}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1)),f.x),f.y);}
 float b2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}
 float b4(vec2 a){return b2(.5*a)*.25+b2(a);}
@@ -108,7 +110,7 @@ const FX = [
     p.x+=(vn(vec2(y*.09,T*2.))-.5)*5.*u+(h21(vec2(y,floor(T*24.)))-.5)*1.2*u;float b=fract(p.y/R.y*.9-T*.11),tr=smoothstep(.0,.03,b)*smoothstep(.10,.06,b);
     p.x+=tr*(h21(vec2(y,floor(T*30.)))-.3)*34.*u;vec3 k=vec3(S(p+vec2(4.*u,0),5.*u).r,S(p,2.*u).g,S(p-vec2(4.*u,0),5.*u).b);
     float l=L(S(p,1.6*u));l+=(l-L(S(p-vec2(3.*u,0),3.*u)))*.5;k=mix(k,k-L(k)+l,.75);k=mix(vec3(L(k)),k,1.12)*vec3(1.04,.98,1.04)*.92+.05;
-    k+=(h21(vec2(floor(p.x/u),y)+fract(T)*91.)-.5)*(.10+tr*.7);if(p.y>R.y-7.*u)k=mix(k,vec3(h21(vec2(floor(p.x/u/6.),y+T))),.6);return k*(.9+.1*sin(p.y/C.x*6.283));}` },
+    k+=(h21(vec2(floor(p.x/u),y)+jit())-.5)*(.10+tr*.7);if(p.y>R.y-7.*u)k=mix(k,vec3(h21(vec2(floor(p.x/u/6.),y+jit().x))),.6);return k*(.9+.1*sin(p.y/C.x*6.283));}` },
   { id: "crt", name: "Old TV", cat: "Retro", live: 1, cols: [60, 130, 220], code: `vec3 fx(vec2 p){vec2 v=p/R*2.-1.;v*=1.+vec2(.05,.06)*v.yx*v.yx+.015;vec2 a=abs(v);vec2 s=(v*.5+.5)*R;
     vec2 c=floor(s/C.x),q=fract(s/C.x);vec3 k=S(vec2(s.x,(c.y+.5)*C.x),C.x*.6);k=k*k*1.1;float l=L(k);
     float sc=exp(-pow((q.y-.5)*(3.6-1.7*l),2.));float w=q.x*3.;vec3 mk=vec3(smoothstep(1.4,.2,abs(w-.5)),smoothstep(1.4,.2,abs(w-1.5)),smoothstep(1.4,.2,abs(w-2.5)));
@@ -116,7 +118,7 @@ const FX = [
     k=pow(max(k,0.),vec3(.5));return k*smoothstep(1.,.985,max(a.x,a.y));}` },
   { id: "glitch", name: "Glitch", cat: "Retro", live: 1, cols: [10, 24, 60], code: `vec3 fx(vec2 p){float u=R.x/400.,t=floor(T*7.),y=floor(p.y/C.x),z=floor(p.y/(C.x*3.7));
     float on=step(.76,h21(vec2(z,t))),j=(h21(vec2(y,t+3.))-.5)*on;p.x+=j*70.*u;float d=(3.+on*9.)*u;
-    vec3 k=vec3(S(p+vec2(d,0),1.).r,S(p,1.).g,S(p-vec2(d,0),1.).b);vec2 bl=floor(p/vec2(C.x*3.,C.x));float r=h21(bl+t*1.7);
+    vec3 k=vec3(S(p+vec2(d,0),1.).r,S(p,1.).g,S(p-vec2(d,0),1.).b);vec2 bl=floor(p/vec2(C.x*3.,C.x));float r=h21(bl+floor(vec2(h21(vec2(t,5.)),h21(vec2(t,8.)))*311.));
     if(r>.975)k=k.brg;else if(r>.955)k=1.-k;else if(r>.93)k=S((bl+.5)*vec2(C.x*3.,C.x),C.x);return k*(.94+.06*step(.5,fract(p.y/(3.*u))));}` },
   { id: "synth", name: "Synthwave", cat: "Retro", cols: [60, 130, 260], code: ramp("0d0630 3b1382 b0208f ff4f7b ffb35c fff3c4") + `vec3 fx(vec2 p){float u=R.x/400.;vec3 s=S(p,1.);float l=L(s);
     vec3 k=ramp(l*1.02);float e=E(p,1.4*u);k+=vec3(.1,.75,.95)*smoothstep(.35,1.1,e)*.75;k+=ramp(L(S(p,26.*u)))*.14;return k*(.84+.16*step(.35,fract(p.y/C.x)));}` },
@@ -124,12 +126,12 @@ const FX = [
     k=vec3(.10,.07,.09)+k*vec3(.93,.83,.68);k=mix(k,k*k*(3.-2.*k),.35);float lk=smoothstep(.75,0.,length((v-vec2(1.02,.12))*vec2(1.,.8)));k+=vec3(.75,.28,.06)*lk*.6;
     k+=(vn(p/u*1.6)-.5)*.07;return k*(1.-.45*pow(length(v-.5)*1.25,3.));}` },
   { id: "film", name: "Silent film", cat: "Retro", live: 1, code: `vec3 fx(vec2 p){float u=R.x/400.,t=floor(T*16.);vec2 v=p/R;p.y+=(h21(vec2(t,1.))-.5)*3.*u;float l=L(S(p,1.4*u));l=smoothstep(.04,.95,l);
-    l*=.9+.14*h21(vec2(t,2.));l+=(h21(floor(p/u/1.3)+t*3.1)-.5)*.16;for(int i=0;i<3;i++){float f=float(i),x=h21(vec2(floor(t/9.),f+5.));l+=.35*smoothstep(1.*u,0.,abs(p.x-x*R.x-sin(t+f)*u))*step(.45,h21(vec2(t,f)));
+    l*=.9+.14*h21(vec2(t,2.));l+=(h21(floor(p/u/1.3)+jit())-.5)*.16;for(int i=0;i<3;i++){float f=float(i),x=h21(vec2(floor(t/9.),f+5.));l+=.35*smoothstep(1.*u,0.,abs(p.x-x*R.x-sin(t+f)*u))*step(.45,h21(vec2(t,f)));
     vec2 d=vec2(h21(vec2(t,f+11.)),h21(vec2(t,f+19.)))*R;l-=.7*smoothstep(3.5*u,1.5*u,length(p-d)+2.*u*vn(p/u*.5))*step(.5,h21(vec2(t,f+31.)));}
     l*=1.-.9*pow(length(v-.5)*1.25,3.);return l*vec3(1.05,.93,.72);}` },
   { id: "thermal", name: "Heat camera", cat: "Retro", cols: [40, 110, 260], snap: "cell", code: ramp("050318 27107a 8b1a8f e2453a fb9a1b fbe94f ffffff") + `vec3 fx(vec2 p){${CELL}return ramp(L(S(m,C.x*1.6)));}` },
   { id: "nv", name: "Night vision", cat: "Retro", live: 1, code: `vec3 fx(vec2 p){float u=R.x/400.;vec2 v=(p-R*.5)/min(R.x,R.y);float l=pow(L(S(p,1.5*u)),.75)*1.1+L(S(p,14.*u))*.2;
-    l+=(h21(floor(p/u/1.2)+fract(T)*77.)-.5)*.28;l*=.88+.12*sin(p.y/u*2.1);l*=smoothstep(.95,.3,length(v*vec2(1.,.85)));return vec3(.12,1.,.32)*l+vec3(.4)*pow(max(l,0.),5.);}` },
+    l+=(h21(floor(p/u/1.2)+jit())-.5)*.28;l*=.88+.12*sin(p.y/u*2.1);l*=smoothstep(.95,.3,length(v*vec2(1.,.85)));return vec3(.12,1.,.32)*l+vec3(.4)*pow(max(l,0.),5.);}` },
 
   { id: "comic", name: "Comic", cat: "Print", cols: [40, 90, 170], code: `vec3 fx(vec2 p){float u=R.x/400.;vec3 k=S(p,2.5*u);k=mix(vec3(L(k)),k,1.5);float l=L(k);vec3 b=clamp(floor(k*4.+.6)/4.,0.,1.);
     b=mix(b,vec3(1.,.97,.88),.12);float d=dots(p,C.x,.6,(1.-l)*.75);k=mix(b*1.12,b*.62,d*step(l,.8));float e=smoothstep(.38,.62,E(p,1.5*u));return mix(k,vec3(.05,.04,.08),max(e,step(l,.13)));}` },
@@ -239,6 +241,7 @@ void main(){vec2 v=gl_FragCoord.xy/R;if(F>.5)v.y=1.-v.y;o=vec4(texture(src,crop.
     this.prep = this.link(this.prepSource = `#version 300 es
 precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop,a2,a3;uniform vec2 lev;uniform vec3 adj;uniform float T,F;out vec4 o;
 float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec2 jit(){float t=floor(T*24.);return floor(vec2(h(vec2(t,3.7)),h(vec2(t+.5,71.3)))*vec2(509.,521.));}
 void main(){vec2 v=gl_FragCoord.xy/R;if(F>.5)v.y=1.-v.y;vec2 u=crop.xy+v*crop.zw;vec3 c=texture(src,u).rgb;
 if(a3.x>0.){vec2 e=max(abs(crop.zw)/R,1./vec2(textureSize(src,0)))*1.2;c+=(c-.25*(texture(src,u+vec2(e.x,0)).rgb+texture(src,u-vec2(e.x,0)).rgb+texture(src,u+vec2(0,e.y)).rgb+texture(src,u-vec2(0,e.y)).rgb))*a3.x*2.2;}
 c=(c-lev.x)/(lev.y-lev.x);c=(c-.5)*adj.y+.5;c=pow(clamp(c,0.,1.),vec3(adj.x));
@@ -246,7 +249,7 @@ if(a2.z!=0.||a2.w!=0.){float l=dot(c,vec3(.299,.587,.114));c+=a2.z*.55*smoothste
 if(a2.x!=0.||a2.y!=0.)c*=vec3(1.+.26*a2.x+.10*a2.y,1.-.14*a2.y,1.-.30*a2.x+.10*a2.y);
 if(adj.z!=1.){float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,adj.z);}
 if(a3.y>0.)c=mix(c,c*.72+.17,a3.y);
-if(a3.z>0.)c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*63.)-.5)*.34*a3.z;
+if(a3.z>0.)c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+jit())-.5)*.34*a3.z;
 if(a3.w>0.)c*=1.-a3.w*1.3*smoothstep(.25,.85,length(v-.5));
 o=vec4(clamp(c,0.,1.),1);}`);
     this.srcTex = this.tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);

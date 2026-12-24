@@ -1236,6 +1236,13 @@ addEventListener("keydown", e => {
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
   {
+    build: 23,
+    label: "v1.0.23",
+    items: [
+      ["Natural film grain:", "Grain and noise no longer slide toward the corner in videos and the live view. They now flicker in place, like real film."]
+    ]
+  },
+  {
     build: 22,
     label: "v1.0.22",
     items: [

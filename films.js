@@ -8,7 +8,7 @@ const FILM = `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.+PR[3].w*u);float y=L(S(p,16.*
   float g=max(0.,k.g-max(k.r,k.b)),b=max(0.,k.b-max(k.r,k.g)),r=max(0.,k.r-max(k.g,k.b));k+=g*PR[5].xyz+vec3(0.,b*PR[5].w+r*PR[6].x,0.);
   k=clamp(k,0.,1.);k=mix(k,vec3(dot(k,PR[4].rgb)),PR[4].w);k=clamp(mix(vec3(L(k)),k,PR[1].w),0.,1.);
   float c=PR[0].w;k=c>0.?mix(k,smoothstep(0.,1.,k),c):mix(k,.5+(k-.5)*.6,-c);k=pow(clamp(k,0.,1.),PR[2].rgb);k=PR[0].rgb+k*(PR[1].rgb-PR[0].rgb);
-  float l=L(k);vec2 z=p/u*1.7/PR[3].y+fract(T*.37)*50.;vec3 n=vec3(vn(z),vn(z+31.),vn(z+67.))-.5;n=mix(n,n.rrr,max(.45,PR[4].w));k+=n*PR[3].x*(.45+2.2*l*(1.-l));${VIG("PR[3].z")}return k;}`;
+  float l=L(k);vec2 z=p/u*1.7/PR[3].y+jit()*.37;vec3 n=vec3(vn(z),vn(z+31.),vn(z+67.))-.5;n=mix(n,n.rrr,max(.45,PR[4].w));k+=n*PR[3].x*(.45+2.2*l*(1.-l));${VIG("PR[3].z")}return k;}`;
 const film = (id, name, o) => { const { lift = [.03, .03, .03], hi = [1, 1, 1], gam = [1, 1, 1], con = .2, sat = 1, hal = 0, grain = .06, size = 1, vig = .15, soft = 0, mono, green = [0, 0, 0], teal = 0, red = 0, swap = 0 } = o;
   return { id: "f_" + id, name, cat: "Film", code: FILM, p: [...lift, con, ...hi, sat, ...gam, hal, grain, size, vig, soft, ...(mono || [0, 0, 0]), mono ? 1 : 0, ...green, teal, red, swap] }; };
 FX.push(
@@ -49,7 +49,7 @@ const MOVIE = `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.+PR[6].w*u),b=S(p,14.*u),w=S(
   vec3 t=l<.5?mix(PR[1].rgb,PR[2].rgb,smoothstep(0.,1.,l*2.)):mix(PR[2].rgb,PR[3].rgb,smoothstep(0.,1.,l*2.-1.));
   vec3 z=k;k=mix(k,t,PR[1].w*(1.-PR[6].x*m));k=mix(k,clamp(z*vec3(.94,.72,.70)+vec3(0.,.02,.02),0.,1.),r*PR[5].w);
   k=1.-(1.-clamp(k,0.,1.))*(1.-PR[5].rgb*PR[4].z*(smoothstep(.45,1.,y)*.6+smoothstep(.4,1.,L(w))*.4));k=mix(k,PR[2].rgb*.55+.12,PR[4].w*(1.-l));
-  k+=(vn(p/u*1.5+fract(T*.37)*50.)-.5)*PR[4].x*(.6+1.6*l*(1.-l));${VIG("PR[4].y")}return k;}`;
+  k+=(vn(p/u*1.5+jit()*.37)-.5)*PR[4].x*(.6+1.6*l*(1.-l));${VIG("PR[4].y")}return k;}`;
 const movie = (id, name, o) => { const { wb = [1, 1, 1], con = .3, dark, mid, light, tone = .4, sat = 1, gain = 1, grain = .05, vig = .35, bloom = .15, fade = 0, glow = [1, .9, .8], red = 0, keep = .4, crisp = 0, gam = 1, soft = 0, green = 0, blue = 0, mono = 0 } = o;
   return { id: "mv_" + id, name, cat: "Movies", code: MOVIE, p: [...wb, con, ...dark, tone, ...mid, sat, ...light, gain, grain, vig, bloom, fade, ...glow, red, keep, crisp, gam, soft, green, blue, mono, 0] }; };
 FX.push(
@@ -128,7 +128,7 @@ const DIGI = STAMP + `float ln(float d,float t){return smoothstep(t,t*.4,abs(d))
     if(PR[5].y>0.){float a=0.;for(int i=0;i<8;i++)a+=smoothstep(.86,1.,L(S(vec2(p.x,(float(i)+.5)/8.*R.y),5.*u)));k+=vec3(.75,.6,1.)*min(a*.12,.5)*PR[5].y;}
     k*=PR[0].rgb;float f=smoothstep(1.,.1,length((v-vec2(.5,.45))*vec2(1.,1.1)));k*=mix(1.,.36+1.2*f,PR[3].x);k*=PR[2].z;
     k=mix(vec3(L(k)),k,PR[0].w);k=clamp(k,0.,1.);float c=PR[1].x;k=c>0.?mix(k,smoothstep(0.,1.,k),c):mix(k,.5+(k-.5)*.6,-c);k=PR[4].rgb+k*(1.-PR[4].rgb);
-    float l=L(k),z=max(s,1.1*u);vec2 q=p/z+fract(T)*31.;k+=(h21(floor(q))-.5)*PR[1].z*(1.15-l);k+=(vec3(vn(q*.33),vn(q*.33+50.),vn(q*.33+90.))-.5)*PR[1].w*(1.2-l);
+    float l=L(k),z=max(s,1.1*u);vec2 q=p/z+jit();k+=(h21(floor(q))-.5)*PR[1].z*(1.15-l);k+=(vec3(vn(q*.33),vn(q*.33+50.),vn(q*.33+90.))-.5)*PR[1].w*(1.2-l);
     if(PR[5].z>0.)k=floor(k*PR[5].z+bayer(floor(p/z)))/PR[5].z;if(PR[5].x>0.)k*=1.-PR[5].x*step(.5,fract(p.y/(3.2*u)));${VIG("PR[3].y")}
     float o=PR[3].z;if(o>0.){float d=stamp(p),g=stamp(p+vec2(1.4*u,0.))+stamp(p-vec2(1.4*u,0.));vec3 t=o<1.5?vec3(1.,.58,.12):o<2.5?vec3(1.,.92,.35):vec3(.96);k=mix(k,t,clamp(d+g*.22,0.,1.));}if(PR[3].w>0.)k=mix(k,vec3(.97),hud(p)*.92);return k;}`;
 const digi = (id, name, o) => { const { wb = [1, 1, 1], sat = 1, con = .1, sharp = .5, noise = .04, chroma = .03, res = 0, jpeg = 0, gain = 1, fringe = .4, flash = 0, vig = 0, date = 0, hud = 0, lift = [0, 0, 0], bloom = 0, lines = 0, smear = 0, depth = 0 } = o;
@@ -164,7 +164,7 @@ const PRINT = STAMP + `float rb(vec2 p,vec2 c,vec2 h,float r){vec2 d=abs(p-c)-h+
     vec2 q=(p-m)/I,z=R*.5+(q-.5)*I*min(R.x/I.x,R.y/I.y);vec3 k=S(z,1.+PR[5].w*u);k=mix(k,S(z,12.*u),.12*step(.01,PR[5].w));
     float f=smoothstep(1.,.1,length((q-vec2(.5,.45))*vec2(1.,1.1)));k*=mix(1.,.42+1.12*f,PR[4].z);k=clamp(mix(vec3(L(k)),k,PR[2].w),0.,1.);float c=PR[3].w;k=c>0.?mix(k,smoothstep(0.,1.,k),c):mix(k,.5+(k-.5)*.6,-c);
     k=PR[2].rgb+k*(PR[3].rgb-PR[2].rgb);k*=1.-PR[4].y*pow(length(q-.5)*1.25,3.);k+=PR[6].x*vec3(.16,.07,-.03)*(vn(z/u*.012+4.)-.35);
-    k+=(vn(z/u*1.5+fract(T*.37)*50.)-.5)*PR[4].x;
+    k+=(vn(z/u*1.5+jit()*.37)-.5)*PR[4].x;
     if(PR[6].y>0.){vec2 a=z/u;float o=0.;for(int i=0;i<2;i++){float g=i==0?26.:61.;vec2 j=floor(a/g),w=fract(a/g)-.5;float h=h21(j+float(i)*17.);vec2 t=(vec2(h21(j+3.),h21(j+8.))-.5)*.7;w=rot(h21(j+21.)*6.28)*(w-t);o+=step(.72,h)*smoothstep(1.,.5,length(w*g*vec2(h>.93?.13:1.,1.))/.9);}
       float s=h21(vec2(floor(a.x*.8),2.));o+=step(.992,s)*step(.5,vn(vec2(a.y*.02,s*90.)))*.45;k+=min(o,1.)*.5*PR[6].y;}
     if(PR[6].z>0.){float a=p.x/R.x+(vn(vec2(p.y/u*.05,1.))-.5)*.015-.47,b=p.y/R.y+(vn(vec2(p.x/u*.05,7.))-.5)*.012-.55,w=1.6*u/R.x;
