@@ -11,6 +11,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 
 - **160+ Live WebGL2 Looks:** Digicam, Film, Movies, Nostalgia, Aesthetic, Modes, Retro, Minecraft Blocks (including custom `.zip` / `.mcpack` / `.jar` texture packs), Letters, and Print.
 - **Search & My Presets:** Find a filter by name, color or mood, and save a filter with your own settings in the `Mine` group.
+- **Astro Mode:** Timed long exposures (10 s to 10 min) with focus at infinity, manual ISO and shutter where available, frame stacking, star trails and a red screen.
 - **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
 - **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).

@@ -69,7 +69,8 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     private final Map<String, Target> targets = new HashMap<>();
     private final float[] matrix = new float[16];
     private int vao, viewW, viewH, cameraTex, camW, camH, turn;
-    private boolean flip, haveFrame, trailing;
+    private boolean flip, haveFrame;
+    private int trailing, group = 1, inGroup, inAll;
     private SurfaceTexture camera;
     private volatile boolean frameWaiting;
     private volatile Spec spec;
@@ -86,7 +87,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceCreated(GL10 gl, javax.microedition.khronos.egl.EGLConfig config) {
         programs.clear(); sources.clear(); textures.clear(); targets.clear();
-        camera = null; haveFrame = false; spec = null; proxyPbo = 0; proxyFence = 0; encoder = null; trailing = false; start = SystemClock.elapsedRealtime();
+        camera = null; haveFrame = false; spec = null; proxyPbo = 0; proxyFence = 0; encoder = null; trailing = 0; start = SystemClock.elapsedRealtime();
         int[] id = new int[1];
         GLES30.glGenVertexArrays(1, id, 0); vao = id[0]; GLES30.glBindVertexArray(vao);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
@@ -139,22 +140,47 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         textures.put(name, new int[]{id[0], target});
     }
 
-    /* ---------- light trails ---------- */
-    void trails(boolean on) { trailing = on; drop(targets.remove("trail")); }
-
-    /** Every spot keeps the brightest light it has seen since the trails were switched on. */
-    private void gather(Target src) {
-        Target old = targets.get("trail"), t = target("trail", src.w, src.h, false);
-        boolean first = t != old;
-        Program p = use("trail");
-        into(t); bind(0, GLES30.GL_TEXTURE_2D, src.tex[0]);
-        GLES30.glUniform2f(at(p, "R"), t.w, t.h); GLES30.glUniform1f(at(p, "K"), first ? 1 : 0);
-        if (!first) { GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendEquation(GLES30.GL_MAX); }
-        triangle();
-        GLES30.glDisable(GLES30.GL_BLEND); GLES30.glBlendEquation(GLES30.GL_FUNC_ADD);
+    /* ---------- long exposures: light trails and Astro ---------- */
+    /** 0 off, 1 keeps bright lights, 2 averages, 3 averages groups of frames and keeps the brightest. The same steps as gather() in effects.js. */
+    void trails(int mode, int batch) {
+        if (mode > 1 && !deep()) throw new IllegalStateException("this phone can't add up frames");
+        trailing = mode; group = Math.max(1, batch); inGroup = inAll = 0;
+        drop(targets.remove("trail")); drop(targets.remove("trail.group"));
     }
 
-    private Target seen(Target src) { Target t = trailing ? targets.get("trail") : null; return t == null ? src : t; }
+    /** Whether pictures with more than 8 bits a colour can be drawn into; averages lose faint light without them. */
+    private static boolean deep() {
+        String v = String.valueOf(GLES30.glGetString(GLES30.GL_VERSION)), x = String.valueOf(GLES30.glGetString(GLES30.GL_EXTENSIONS));
+        return v.contains("ES 3.2") || x.contains("GL_EXT_color_buffer_float") || x.contains("GL_EXT_color_buffer_half_float");
+    }
+
+    private void gather(Target src) {
+        Target old = targets.get("trail"), all = target("trail", src.w, src.h, false, trailing > 1);
+        if (all != old) inGroup = inAll = 0;
+        if (trailing == 1) { addTo(all, src, 'l', ++inAll); return; }
+        Target some = target("trail.group", src.w, src.h, false, true);
+        addTo(some, src, 'a', ++inGroup);
+        if (inGroup >= group) { inGroup = 0; addTo(all, some, trailing == 2 ? 'a' : 'm', ++inAll); }
+    }
+
+    /** how: l keeps bright lights, a is the nth picture of an average, m keeps whichever is brighter. */
+    private void addTo(Target t, Target from, char how, int n) {
+        Program p = use("trail");
+        into(t); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
+        GLES30.glUniform2f(at(p, "R"), t.w, t.h); GLES30.glUniform1f(at(p, "K"), how == 'l' && n > 1 ? 0 : 1);
+        if (n > 1) {
+            GLES30.glEnable(GLES30.GL_BLEND);
+            if (how == 'a') { GLES30.glBlendColor(0, 0, 0, 1f / n); GLES30.glBlendFunc(GLES30.GL_CONSTANT_ALPHA, GLES30.GL_ONE_MINUS_CONSTANT_ALPHA); }
+            else GLES30.glBlendEquation(GLES30.GL_MAX);
+        }
+        triangle();
+        GLES30.glDisable(GLES30.GL_BLEND); GLES30.glBlendEquation(GLES30.GL_FUNC_ADD); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ZERO);
+    }
+
+    private Target seen(Target src) {
+        Target t = trailing == 0 ? null : inAll > 0 ? targets.get("trail") : inGroup > 0 ? targets.get("trail.group") : null;
+        return t == null ? src : t;
+    }
 
     /* ---------- drawing ---------- */
     @Override
@@ -183,8 +209,10 @@ final class NativeEngine implements GLSurfaceView.Renderer {
                 GLES30.glUniform1i(at(p, "turn"), turn); GLES30.glUniform1i(at(p, "flip"), flip ? 1 : 0);
                 triangle();
             }
-            if (trailing && fresh) gather(src);
+            if (trailing > 0 && fresh) gather(src);
             proxy(src);
+            // in a long exposure the next frame can be many seconds away, so come back for the small copy instead of waiting for it
+            if (trailing > 0 && proxyFence != 0) view.postDelayed(view::requestRender, 80);
             Spec s = spec;
             if (s == null) { GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0); return; }
             boolean draw = true;
@@ -356,7 +384,9 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         if (target == GLES30.GL_TEXTURE_3D) GLES30.glTexParameteri(target, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE);
     }
 
-    private Target target(String name, int w, int h, boolean mips) {
+    private Target target(String name, int w, int h, boolean mips) { return target(name, w, h, mips, false); }
+
+    private Target target(String name, int w, int h, boolean mips, boolean deep) {
         Target t = targets.get(name);
         int levels = mips ? 32 - Integer.numberOfLeadingZeros(Math.max(w, h)) : 1;
         if (t != null && t.w == w && t.h == h && t.mips == levels) return t;
@@ -365,7 +395,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         GLES30.glGenTextures(1, t.tex, 0); GLES30.glGenFramebuffers(1, t.fbo, 0);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE7);
         params(GLES30.GL_TEXTURE_2D, t.tex[0], mips ? GLES30.GL_LINEAR_MIPMAP_LINEAR : GLES30.GL_LINEAR, GLES30.GL_LINEAR);
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, levels, GLES30.GL_RGBA8, w, h);
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, levels, deep ? GLES30.GL_RGBA16F : GLES30.GL_RGBA8, w, h);
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, t.fbo[0]);
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, t.tex[0], 0);
         targets.put(name, t);

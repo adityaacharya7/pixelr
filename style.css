@@ -2311,3 +2311,104 @@ body:not([data-screen="camera"]) #brand,
 .picking #galGrid i.fav {
   display: none;
 }
+
+/* ---------- Astro mode ---------- */
+#astroBox {
+  display: none;
+  padding: 10px 14px 4px;
+  max-width: 560px;
+  margin-inline: auto;
+}
+[data-screen="camera"][data-mode="astro"] #astroBox {
+  display: block;
+  animation: drawerIn 180ms var(--ease);
+}
+[data-screen="camera"][data-mode="astro"] :is(#fxbox, #adjbox, #favBtn, #rndBtn, #adjust, #torch) {
+  display: none;
+}
+#skyRows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.sky-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sky-row > span {
+  flex: none;
+  width: 54px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+.sky-row > div {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sky-row > div::-webkit-scrollbar {
+  display: none;
+}
+.sky-row button {
+  flex: 1 0 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 7px;
+  background: var(--well);
+  color: var(--ink-dim);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sky-row button[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+#skyNote {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  text-align: center;
+}
+.exposing #astroBox {
+  opacity: 0.35;
+  pointer-events: none;
+}
+/* everything in dim red, so eyes stay used to the dark */
+body.red-light {
+  --chassis: #150303;
+  --chassis-hi: #1f0505;
+  --chassis-lit: #3a0a0a;
+  --chassis-shade: #080101;
+  --well: #0c0202;
+  --well-shade: #050101;
+  --well-lit: #2a0707;
+  --ink: #e0463c;
+  --ink-dim: #a8322b;
+  --amber: #c4322a;
+  --amber-lit: #e0463c;
+  --amber-shade: #6e1a16;
+  --amber-ink: #120202;
+}
+body.red-light .slot:not([aria-expanded="true"]) {
+  background: var(--chassis-hi) !important; /* these sit on the picture, with a colour of their own */
+}
+body.red-light #shutter span {
+  background: #a8261f;
+  box-shadow: none;
+}
+body.red-light :is(#brand img, #galBtn img) {
+  filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(6) brightness(0.45);
+}
+@media (max-width: 380px) {
+  #modes button {
+    padding: 0 9px;
+  }
+}

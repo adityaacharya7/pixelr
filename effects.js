@@ -223,6 +223,7 @@ class Engine {
   init() {
     const gl = this.gl; this.progs = {}; this.pr = null; this.bufs = {}; this.atlases = new Map();
     this.blocks = this.blockLut = this.emoji = this.emojiLut = null;
+    this.half = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float")); this.n1 = this.n2 = 0;
     this.pend = {}; this.par = gl.getExtension("KHR_parallel_shader_compile");
     this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
     this.tb = null; this.tbArr = null;
@@ -258,11 +259,20 @@ o=vec4(clamp(c,0.,1.),1);}`);
   trailSource = `#version 300 es
 precision highp float;uniform sampler2D src;uniform vec2 R;uniform float K;out vec4 o;
 void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.15,.5,max(c.r,max(c.g,c.b))),1.,K),1);}`;
-  trails(on) { const gl = this.gl, b = this.bufs.trail; this.trailOn = on; if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); delete this.bufs.trail; } }
-  gather(W, H) { const gl = this.gl; if (!W || !H || gl.isContextLost()) return; const old = this.bufs.trail, b = this.buffer("trail", W, H, false), P = this.progs.trail ??= this.link(this.trailSource);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, W, H); gl.useProgram(P.p); gl.uniform2f(P.u.R, W, H); gl.uniform1f(P.u.K, old === b ? 0 : 1);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); if (old === b) { gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); }
-    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  // mode 0 is off; the others are described at longShot() in extras.js. Averages need more than 8 bits a colour, or faint light is lost
+  trails(mode, batch = 1) { const gl = this.gl; if (mode > 1 && !this.half) throw Error("no half float"); this.trailOn = mode; this.trailBatch = batch; this.n1 = this.n2 = 0;
+    for (const k of ["trail", "group"]) { const b = this.bufs[k]; if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); delete this.bufs[k]; } } }
+  /* draws tex into b: over it, or blended as the nth of an average, or keeping whichever is brighter */
+  addTo(b, tex, W, H, how, n) { const gl = this.gl, P = this.progs.trail ??= this.link(this.trailSource);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, W, H); gl.useProgram(P.p); gl.uniform2f(P.u.R, W, H); gl.uniform1f(P.u.K, how === "lights" && n > 1 ? 0 : 1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (n > 1) { gl.enable(gl.BLEND); if (how === "mean") { gl.blendColor(0, 0, 0, 1 / n); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } else gl.blendEquation(gl.MAX); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ZERO); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  trailTex() { return this.trailOn ? (this.n2 ? this.bufs.trail : this.n1 ? this.bufs.group : null)?.t : null; }
+  gather(W, H) { const gl = this.gl; if (!W || !H || gl.isContextLost()) return; const deep = this.trailOn > 1, old = this.bufs.trail, all = this.buffer("trail", W, H, false, deep); if (old !== all) this.n1 = this.n2 = 0;
+    if (!deep) return this.addTo(all, this.srcTex, W, H, "lights", ++this.n2);
+    const group = this.buffer("group", W, H, false, true); this.addTo(group, this.srcTex, W, H, "mean", ++this.n1);
+    if (this.n1 >= this.trailBatch) { this.n1 = 0; this.addTo(all, group.t, W, H, this.trailOn === 2 ? "mean" : "max", ++this.n2); } }
   ensureBlocks() { if (!this.blocks) this.packBlocks(this.tiles || makeBlocks()); }
   ensureEmoji() { if (!this.emoji) this.packEmoji(); }
   shader(type, s) { const gl = this.gl, o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o);
@@ -348,14 +358,14 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     // Always texImage2D: Chrome only copies video straight across the GPU for texImage2D (texSubImage2D takes a slower
     // path through an extra image), and iOS WebKit has colour/stale-frame quirks with texSubImage2D on video
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); }
-  buffer(name, W, H, mip) { const gl = this.gl; let b = this.bufs[name]; if (b && b.W === W && b.H === H) return b;
+  buffer(name, W, H, mip, half = false) { const gl = this.gl; let b = this.bufs[name]; if (b && b.W === W && b.H === H) return b;
     if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); }
-    const t = this.tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, gl.RGBA8, W, H);
+    const t = this.tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, half ? gl.RGBA16F : gl.RGBA8, W, H);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return this.bufs[name] = { t, f, W, H }; }
   _runPrep(W, H, o, flip) {
     const gl = this.gl, cr = o.crop, lv = o.lev, ad = o.adj, a2 = o.a2, a3 = o.a3;
     const clean = lv[0] === 0 && lv[1] === 1 && ad[0] === 1 && ad[1] === 1 && ad[2] === 1 && a2[0] === 0 && a2[1] === 0 && a2[2] === 0 && a2[3] === 0 && a3[0] === 0 && a3[1] === 0 && a3[2] === 0 && a3[3] === 0;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.trailOn && this.bufs.trail ? this.bufs.trail.t : this.srcTex);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.trailTex() || this.srcTex);
     if (clean) {
       const u = this.prepFast.u; gl.useProgram(this.prepFast.p);
       gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, cr[0], cr[1], cr[2], cr[3]); gl.uniform1f(u.F, flip);

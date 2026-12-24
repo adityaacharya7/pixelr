@@ -53,7 +53,7 @@ const nat = (() => {
   N.tick = now => {
     const busy = now - touched < 300;
     try {
-      if (newFrame) { newFrame = false; eng.upload(proxy); fed = []; if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) levels(); }
+      if (newFrame) { newFrame = false; eng.upload(proxy); fed = []; if (!st.peek && (st.fx !== FX[0] || st.mode === "pro" || astroOn())) levels(); }
       else if (levFresh) { eng.upload(proxy); levels(); levFresh = false; }
       // keep the filter thumbnails moving with the scene: the ones in view are redrawn, one at a time, while nothing else is going on
       if (!busy && !rec && !queue.length && !eng.hasPendingThumb() && now - thumbsAt > 1500 && $("bar").offsetParent) { thumbsAt = now; thumbGen++; queueVisibleThumbs(); }
@@ -81,7 +81,7 @@ const nat = (() => {
     P.addListener("recordError", () => { if (rec?.native) { rec.failed = true; rec.stop(); } });
   }
 
-  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois });
+  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois && st.mode !== "astro" }); // on a tripod, a moving lens only adds blur
   // a phone that can't start its camera with steadying on still gets a camera
   async function start(want) {
     try { await begin(want); }
@@ -119,7 +119,7 @@ const nat = (() => {
         if (N.track !== t) return; syncVidSpecUI(); dirty = true; }
       const msg = {}, put = (name, key, v) => { const j = JSON.stringify(v ?? null); if (j !== (sentCtl[key] ?? "null")) { sentCtl[key] = j; msg[name] = v ?? null; } };
       put("zoom", "zoom", k.zoom); put("torch", "torch", k.torch); put("focus", "focus", k.pointsOfInterest?.[0]); put("ev", "ev", k.exposureCompensation);
-      const m = {}; if (k.exposureMode === "manual" && k.iso && k.exposureTime) { m.iso = Math.round(k.iso); m.time = k.exposureTime; } if (k.focusMode === "manual" && k.focusDistance) m.distance = k.focusDistance;
+      const m = {}; if (k.exposureMode === "manual" && k.iso && k.exposureTime) { m.iso = Math.round(k.iso); m.time = k.exposureTime; } if (k.focusMode === "manual" && k.focusDistance) m.distance = k.focusDistance; if (st.mode === "astro") m.night = true;
       put("manual", "manual", Object.keys(m).length ? m : undefined); if (msg.manual === null) msg.manual = {};
       for (const n of ["zoom", "torch", "ev"]) if (msg[n] === null) delete msg[n];
       if (Object.keys(msg).length) { const r = await P.control(msg); if (r.zoom) set.zoom = r.zoom; }
@@ -154,7 +154,7 @@ const nat = (() => {
     return { taken, done };
   };
   // light trails: the native side keeps adding up camera frames until this is switched off
-  N.trails = async on => { if (on && !sent.has("trail")) { sent.add("trail"); await P.program({ id: "trail", source: eng.trailSource }).catch(e => { sent.delete("trail"); throw e; }); } await P.trails({ on }); };
+  N.trails = async (mode, batch = 1) => { if (mode && !sent.has("trail")) { sent.add("trail"); await P.program({ id: "trail", source: eng.trailSource }).catch(e => { sent.delete("trail"); throw e; }); } await P.trails({ mode, batch }); };
   N.mic = async () => { const { granted } = await P.mic(); if (!granted) throw Error("denied"); return { getTracks: () => [], getAudioTracks: () => [] }; };
 
   // stands in for MediaRecorder

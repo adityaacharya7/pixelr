@@ -19,6 +19,7 @@ const files = [
   "gallery.js",
   "presets.js",
   "extras.js",
+  "astro.js",
   "viewer.js",
   "camera.js",
   "sw.js",

@@ -213,6 +213,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             });
     }
 
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
     private void bind(PluginCall call, int mine) {
         boolean front = "user".equals(call.getString("facing")), video = Boolean.TRUE.equals(call.getBoolean("video", false));
         int w = call.getInt("width", 1920), h = call.getInt("height", 1440), fps = call.getInt("fps", 60);
@@ -254,6 +255,8 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                 try { camera = provider.bindToLifecycle(getActivity(), selector, preview, photo); stills = photo; }
                 catch (IllegalArgumentException e) { Log.w(TAG, "no separate stills on this camera", e); provider.unbindAll(); camera = provider.bindToLifecycle(getActivity(), selector, preview); }
             }
+            // manual ISO, shutter and focus belong to the camera, not to this opening of it, so they could outlive the mode that set them
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(new CaptureRequestOptions.Builder().build());
         } catch (Exception e) { if (answered.compareAndSet(false, true)) fail(call, e); }
     }
 
@@ -294,6 +297,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                 o.put("isoMin", iso.getLower()); o.put("isoMax", iso.getUpper());
                 // the web counts shutter time in 100 microsecond steps; stop at a tenth of a second so the preview keeps moving
                 o.put("timeMin", Math.max(1, time.getLower() / 100000.0)); o.put("timeMax", Math.min(1000, time.getUpper() / 100000.0));
+                o.put("timeTop", Math.min(300000, time.getUpper() / 100000.0)); // Astro mode waits for the whole exposure
             }
             Float near = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
             if (manual && near != null && near > 0) o.put("nearest", 1 / near);
@@ -362,7 +366,12 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         }
         if (m.has("distance")) {
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF);
-            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, (float) (1 / Math.max(.01, m.getDouble("distance"))));
+            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, m.getDouble("distance") >= 100 ? 0f : (float) (1 / Math.max(.01, m.getDouble("distance"))));
+        }
+        // the phone's own noise cleaning wipes out faint stars; adding up frames does that job instead
+        if (m.optBoolean("night")) {
+            int[] modes = Camera2CameraInfo.from(c.getCameraInfo()).getCameraCharacteristic(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
+            if (modes != null) for (int k : modes) if (k == CameraMetadata.NOISE_REDUCTION_MODE_OFF) b.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, k);
         }
         Camera2CameraControl.from(c.getCameraControl()).setCaptureRequestOptions(b.build());
     }
@@ -418,9 +427,9 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
 
     @PluginMethod
     public void trails(PluginCall call) {
-        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        if (view == null) { if (on) call.reject("not open"); else call.resolve(); return; }
-        view.queueEvent(() -> engine.trails(on)); call.resolve();
+        int mode = call.getInt("mode", 0), batch = call.getInt("batch", 1);
+        if (view == null) { if (mode > 0) call.reject("not open"); else call.resolve(); return; }
+        view.queueEvent(() -> { try { engine.trails(mode, batch); call.resolve(); } catch (RuntimeException e) { call.reject(e.getMessage()); } });
     }
 
     /* ---------- photos ---------- */

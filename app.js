@@ -87,13 +87,14 @@ function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math
   for (let i = 0, j = 0; i < d.length; i += 4, j++) lumBuf[j] = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2];
   if (st.mode === "pro" && st.screen === "camera") histogram(lumBuf);
   lumBuf.sort();
+  if (astroOn()) { const to = skyLevels(lumBuf), k = levFresh ? 1 : .3; lev = lev.map((v, i) => v + (to[i] - v) * k); levFresh = false; return; }
   const lo = Math.min(.12, lumBuf[46] / 255 * .5), hi = Math.max(.45, Math.min(1, lumBuf[2257] / 255 * 1.03)), k = levFresh ? 1 : .2; lev = [lev[0] + (lo - lev[0]) * k, lev[1] + (hi - lev[1]) * k]; levFresh = false; }
 // turns the 0 to 100 sliders into numbers for the shader
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100], flare: (a.flare || 0) / 100 }; };
 const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0], flare: 0 };
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 const isExplicit24 = () => ((st.screen === "camera" && st.mode === "video") || (rec && !rec.file)) && st.fps === 24;
-const nativeLive = () => !nat.on && st.screen === "camera" && ready() && !rec && !st.trail && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
+const nativeLive = () => !nat.on && st.screen === "camera" && ready() && !rec && !st.trail && !astroOn() && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
 let rawCamOn = false;
 function syncRawCam() {
   const on = nativeLive();
@@ -113,8 +114,8 @@ function syncRawCam() {
 const sizeOf = fx => st.sizes[fx.id] ?? fx.size ?? 50;
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = sizeOf(fx) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 const paint = (o = {}) => eng.render(paintArgs(o));
-function paintArgs(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0];
-  return { fx, look: fx.look, cols: colsFor(fx), mix: (o.thumb ? fx.strength ?? 100 : st.strength) / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw ? [0, 1] : lev, ...(raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }; }
+function paintArgs(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0], night = raw && !st.peek && astroOn();
+  return { fx, look: fx.look, cols: colsFor(fx), mix: (o.thumb ? fx.strength ?? 100 : st.strength) / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw && !night ? [0, 1] : lev, ...(night ? SKY_ADJ : raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }; }
 
 let last = 0, camFps = 30, camSuspended = false;
 /* Preview size governor. Shrinks the preview only when this phone can't draw as fast as its camera really delivers.
@@ -209,8 +210,8 @@ function tick(now) {
       frames++;
     } else {
       feed();
-      const levEvery = explicit24 ? 8 : 18;
-      if (!st.peek && (st.fx !== FX[0] || st.mode === "pro")) {
+      const levEvery = astroOn() ? 2 : explicit24 ? 8 : 18;
+      if (!st.peek && (st.fx !== FX[0] || st.mode === "pro" || astroOn())) {
         if (st.screen === "image" ? levFresh : frames % levEvery === 0 || levFresh) levels();
       }
       frames++;
@@ -432,8 +433,10 @@ function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; 
 function leave() { if (rec) return; giveLook(); openCamera(); }
 // editing a finished pix starts without a filter; going back to the camera brings its own look back
 let heldLook = null;
-function keepLook() { heldLook ??= { fx: st.fx, adj: st.adj, strength: st.strength, saved: st.saved, aspect: st.aspect }; choose(FX[0]); setShape(0, false); }
-function giveLook() { const h = heldLook; heldLook = null; if (!h) return; choose(h.fx); st.adj = h.adj; st.strength = h.strength; st.saved = h.saved; setShape(h.aspect, false); }
+const holdLook = () => ({ fx: st.fx, adj: st.adj, strength: st.strength, saved: st.saved, aspect: st.aspect });
+function putLook(h) { choose(h.fx); st.adj = h.adj; st.strength = h.strength; st.saved = h.saved; setShape(h.aspect, false); }
+function keepLook() { heldLook ??= holdLook(); choose(FX[0]); setShape(0, false); }
+function giveLook() { const h = heldLook; heldLook = null; if (h) putLook(h); }
 $("back").onclick = leave;
 
 /* ---------- camera ---------- */
@@ -442,7 +445,7 @@ function baseConstraints() {
   const isVid = st.mode === "video";
   return isVid
     ? { width: { ideal: st.vidRes === 720 ? 1280 : 1920 }, height: { ideal: st.vidRes === 720 ? 720 : 1080 }, frameRate: { ideal: st.fps } }
-    : { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 60 } };
+    : { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: st.mode === "astro" && !nat.on ? 15 : 60 } }; // slower frames let a browser expose each one for longer
 }
 async function openCamera(device) {
   if (rec) return;
@@ -493,7 +496,7 @@ async function startMic() {
     toast("Microphone is off, so videos will have no sound.");
   }
 }
-document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : "Take a pix"); showAdj(st.mode === "pro"); syncShot();
+document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : st.mode === "astro" ? "Start the long exposure" : "Take a pix"); showAdj(st.mode === "pro"); syncShot(); syncAstro();
   applyFps(); syncRawCam(); dirty = true;
   if (st.mode !== "video") return stopMic(); startMic(); });
 
@@ -658,7 +661,7 @@ async function booth() {
     $("rectime").hidden = true; $("rectime").classList.remove("paused");
   }
 }
-$("shutter").onclick = async () => { if (rec) return rec.stop(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+$("shutter").onclick = async () => { if (rec) return rec.stop(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (astroOn()) return astroShot(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -1215,11 +1218,11 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
-  setShot(0);
+  setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false }); syncAstro();
   st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
@@ -1234,6 +1237,8 @@ addEventListener("keydown", e => {
   if (e.code === "Space" && st.screen === "camera") {
     if (e.target.closest("button")) e.target.blur();
     e.preventDefault(); $("shutter").click();
+  } else if (astroOn() && e.key.startsWith("Arrow")) {
+    return; // no filters in Astro
   } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
     const l = looksIn(st.cat === "Favs" ? "Favs" : st.fx === FX[0] ? st.cat : st.fx.cat);
     if (l.length) { e.preventDefault(); choose(l[(l.indexOf(st.fx) + (e.key === "ArrowRight" ? 1 : -1) + l.length) % l.length]); }
@@ -1253,6 +1258,7 @@ const CHANGELOG = [
     label: "v1.0.23",
     items: [
       ["A real photo viewer:", "Pix in your gallery now open full screen. Pinch or double-tap to zoom, swipe between them, and use Share, Edit, Delete and More along the bottom. Tap the heart to keep favorites together."],
+      ["Astro mode:", "Photograph the night sky with timed long exposures from 10 seconds to 10 minutes. Focus is locked at infinity, with manual ISO and shutter where your camera allows it, a Star trails option, and a red screen to protect your night vision."],
       ["Natural film grain:", "Grain and noise no longer slide toward the corner in videos and the live view. They now flicker in place, like real film."]
     ]
   },

@@ -142,27 +142,31 @@ async function doubleExposure() {
   finally { snapping = false; }
 }
 
-async function lightTrails() {
+/* Adds up camera frames until it is tapped again or max seconds pass, then saves the result.
+   mode: 1 keeps bright lights only, 2 averages, 3 averages small groups and keeps the brightest. begin and end change the camera around it */
+async function longShot({ mode = 1, batch = 1, max, text, file, look = lookName, size = false, begin, tick, end }) {
   if (snapping || !ready()) return; snapping = true;
-  const mine = token, native = nat.on, name = stamp() + "-trails.jpg"; let timer, lock = null, over;
-  const ended = new Promise(r => over = r); st.trail = { stop: over };
+  const mine = token, native = nat.on, name = stamp() + file; let timer, lock = null, over, begun = false;
+  const ended = new Promise(r => over = r); st.trail = { stop: keep => over(keep && begun) };
   try {
-    setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish the light trails"); $("shotChip").hidden = true;
-    if (native) await nat.trails(true); else { eng.trails(true); fed = []; newFrame = true; }
-    syncRawCam(); dirty = true;
+    setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish now and save"); $("shotChip").hidden = true;
     navigator.wakeLock?.request("screen").then(w => st.trail ? lock = w : w.release()).catch(() => { });
-    const t0 = performance.now(), show = () => { const s = (performance.now() - t0) / 1000 | 0; $("rectime").textContent = `TRAILS ${s}s`; if (mine !== token || document.hidden) over(false); else if (s >= TRAIL_MAX) over(true); };
+    if (begin) { if (await Promise.race([begin().then(() => 1), ended]) !== 1 || mine !== token || document.hidden) return; }
+    if (native) await nat.trails(mode, batch); else { eng.trails(mode, batch); fed = []; newFrame = true; }
+    begun = true; syncRawCam(); dirty = true;
+    const t0 = performance.now(); let n = 0; const show = () => { const s = (performance.now() - t0) / 1000 | 0; $("rectime").textContent = text(s); if (++n % 10 === 0) tick?.(); if (mine !== token || document.hidden) over(false); else if (s >= max) over(true); };
     $("rectime").hidden = false; show(); timer = setInterval(show, 200);
     if (!await ended || mine !== token) return;
     clearInterval(timer); $("rectime").textContent = "SAVING";
-    const look = lookName(), [w, h] = dims(src()), long = st.fx.id === "none" ? (native ? 2560 : Math.max(w, h)) : st.photoMax; let made;
+    const by = look(), [w, h] = dims(src()), full = native ? (size ? Math.max(nat.info.width, nat.info.height) : 2560) : Math.max(w, h), long = st.fx.id === "none" ? full : st.photoMax; let made;
     if (native) { made = nat.shoot(long, true).done; await made; } else made = jpeg(develop({ long }));
-    sfx.recStop(); await deliver(made, name, look);
-  } catch (e) { console.error(e); toast("The light trails couldn't be saved. Try again.", 2400); }
+    sfx.recStop(); await deliver(made, name, by);
+  } catch (e) { console.error(e); toast("That long exposure couldn't be saved. Try again.", 2400); }
   finally {
-    clearInterval(timer); st.trail = null; if (native) nat.trails(false).catch(e => console.warn(e)); else eng.trails(false);
+    clearInterval(timer); st.trail = null; if (native) nat.trails(0).catch(e => console.warn(e)); else eng.trails(0);
     lock?.release().catch(() => { }); $("rectime").hidden = true; body.classList.remove("exposing"); $("shutter").setAttribute("aria-label", "Take a pix");
-    fed = []; newFrame = dirty = true; syncRawCam(); snapping = false; syncShot();
+    end?.(); fed = []; newFrame = dirty = true; syncRawCam(); snapping = false; syncShot();
   }
 }
+const lightTrails = () => longShot({ max: TRAIL_MAX, text: s => `TRAILS ${s}s`, file: "-trails.jpg" });
 syncShot();
