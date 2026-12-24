@@ -4,8 +4,9 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const android = /Android/.test(navigator.userAgent);
 const S0 = { bright: 50, contrast: 50, color: 50, temp: 50, tint: 50, highs: 50, shadows: 50, sharp: 0, fade: 0, grain: 0, vignette: 0 };
-const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
+const st = { screen: "camera", mode: "photo", fx: fxById("d_y2k"), cat: "Digicam", sizes: {}, adj: { ...S0 }, aspect: 0, facing: "user", device: null, timer: 0, screenFlash: false, sound: false, long: 1280, peek: false, zoom: 1, pan: [0, 0], meter: 1, grid: 0, saved: null };
 const TIMERS = [0, 3, 5, 10, 15, 30];
+let hasHwTorch = false;
 const SHAPES = [["Full", 0, "original"], ["3:4", 3 / 4, "3 by 4"], ["1:1", 1, "square"], ["9:16", 9 / 16, "9 by 16"], ["16:9", 16 / 9, "16 by 9"]];
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, dirty = true, frames = 0, wake = null;
 
@@ -138,7 +139,7 @@ let toastT; function toast(m, ms = 5000) { $("toast").textContent = m; clearTime
 function go(screen) { st.screen = screen; body.dataset.screen = screen; levFresh = dirty = true; st.peek = false; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
   syncTex();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
-function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
+function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
 function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; picture = null; fed = []; newFrame = true; }
 function leave() { if (!rec) openCamera(); }
@@ -155,7 +156,11 @@ async function openCamera(device) {
     stream = s; const t = s.getVideoTracks()[0], set = t.getSettings(); st.device = set.deviceId; if (set.facingMode) st.facing = set.facingMode === "environment" ? "environment" : "user"; else if (device) st.facing = "user";
     vid.muted = true; vid.loop = false; vid.srcObject = s; await vid.play(); if (mine !== token) return;
     toast(""); view.style.visibility = ""; levFresh = dirty = true; camReady(t); setTimeout(() => mine === token && refreshThumbs(), 900);
-    $("torch").hidden = !t.getCapabilities?.().torch;
+    hasHwTorch = !!t.getCapabilities?.().torch;
+    const useScreenFlash = !hasHwTorch && st.facing === "user";
+    $("torch").hidden = !hasHwTorch && !useScreenFlash;
+    $("torch").setAttribute("aria-label", useScreenFlash ? "Screen flash" : "Flashlight");
+    $("torch").setAttribute("aria-pressed", useScreenFlash ? st.screenFlash : false);
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); $("flip").style.visibility = cams.length > 1 ? "" : "hidden";
   } catch (e) { if (mine !== token) return; clearSource(); toast("");
     noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); } }
@@ -164,10 +169,19 @@ function noCam(m) { $("nocam").hidden = !m; $("nocamText").textContent = m; $("s
 $("openCam").onclick = () => openCamera();
 $("flip").onclick = async () => { sfx.click(); const set = stream?.getVideoTracks()[0]?.getSettings() || {}; if (set.facingMode || android || iOS) { st.facing = st.facing === "user" ? "environment" : "user"; return openCamera(); }
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"), i = cams.findIndex(c => c.deviceId === st.device); openCamera(cams[(i + 1) % cams.length]?.deviceId); };
-$("torch").onclick = async () => { const on = $("torch").getAttribute("aria-pressed") !== "true"; try { if (!await camSet({ torch: on })) throw 0; sfx.click(); $("torch").setAttribute("aria-pressed", on); } catch { toast("The flashlight isn't available on this camera."); } };
+$("torch").onclick = async () => {
+  if (!hasHwTorch) {
+    st.screenFlash = !st.screenFlash;
+    sfx.click();
+    $("torch").setAttribute("aria-pressed", st.screenFlash);
+    return;
+  }
+  const on = $("torch").getAttribute("aria-pressed") !== "true";
+  try { if (!await camSet({ torch: on })) throw 0; sfx.click(); $("torch").setAttribute("aria-pressed", on); } catch { toast("The flashlight isn't available on this camera."); }
+};
 function syncTimer() { const t = st.timer; $("timer").setAttribute("aria-pressed", t > 0); $("timer").setAttribute("aria-label", t ? `${t} second timer` : "Timer: off"); ($("timerVal") || $("timer")).textContent = t ? `${t}s` : "Off"; syncMenuDot(); }
 $("timer").onclick = () => { st.timer = TIMERS[(TIMERS.indexOf(st.timer) + 1) % TIMERS.length]; sfx.click(); syncTimer(); };
-document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : "Take a pix"); showAdj(st.mode === "pro");
+document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : "Take a pix"); showAdj(st.mode === "pro");
   if (st.mode !== "video") return stopMic(); if (mic) return;
   try { const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }); if (st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop()); mic = m; } catch { toast("Microphone is off, so videos will have no sound."); } });
 
@@ -189,12 +203,64 @@ $("sound").onclick = async () => { st.sound = !st.sound; await wire(); };
 
 /* ---------- take, record, save ---------- */
 const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `pixelr-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return; sfx.shutter(); const fl = $("flash"); if (fl && !calm) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); } eng.upload(s); paint({ long: st.fx.id === "none" ? Math.max(w, h) : 2400 });
-  const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0); paint(); dirty = true;
+async function snapCanvas(longSize) {
+  const s = src();
+  const flashOn = st.screen === "camera" && st.screenFlash && !hasHwTorch;
+  if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); }
+  sfx.shutter();
+  const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
+  eng.upload(s); paint({ long: longSize });
+  const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0);
+  paint(); dirty = true;
+  if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120);
+  return c;
+}
+async function photo() { const s = src(), [w, h] = dims(s); if (!ready()) return;
+  const c = await snapCanvas(st.fx.id === "none" ? Math.max(w, h) : 2400);
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .94)); if (!blob) return toast("The pix couldn't be saved. Try a larger Size setting."); await finish(blob, stamp() + ".jpg"); }
 const wait = ms => new Promise(r => setTimeout(r, ms)); let counting = false, countCancel = false;
-async function countdown() { counting = true; countCancel = false; const mine = token; for (let i = st.timer; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === st.timer || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
-$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting) { countCancel = true; sfx.click(); return; } if (!ready()) return; if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+async function countdown(secs = st.timer) { counting = true; countCancel = false; const mine = token; for (let i = secs; i && mine === token && !countCancel; i--) { $("count").textContent = i; if (i <= 3 || i === secs || i % 5 === 0) sfx.countdown(i); await wait(1000); } $("count").textContent = ""; counting = false; return mine === token && !countCancel; }
+async function booth() {
+  if (counting || !ready()) return;
+  const mine = token, shots = [];
+  $("rectime").hidden = false; $("rectime").classList.add("paused");
+  try {
+    for (let n = 1; n <= 4; n++) {
+      $("rectime").textContent = `SHOT ${n}/4`;
+      const secs = n === 1 ? (st.timer || 3) : 2;
+      if (!await countdown(secs) || mine !== token) return;
+      shots.push(await snapCanvas(1280));
+      if (n < 4) await wait(260);
+    }
+  } finally {
+    $("rectime").hidden = true; $("rectime").classList.remove("paused");
+  }
+  if (shots.length < 4 || mine !== token) return;
+  // Stitch 4 frames into a classic vertical photo booth strip (1080px wide)
+  const W = 1080, pad = 42, gap = 26, foot = 112, fw = W - pad * 2;
+  const aspect = Math.max(0.75, Math.min(1.5, shots[0].width / shots[0].height));
+  const fh = Math.round(fw / aspect);
+  const H = pad + fh * 4 + gap * 3 + foot;
+  const outC = document.createElement("canvas"); outC.width = W; outC.height = H;
+  const x = outC.getContext("2d");
+  x.fillStyle = "#181c22"; x.fillRect(0, 0, W, H);
+  x.strokeStyle = "#3a434f"; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4);
+  shots.forEach((sc, i) => {
+    const y = pad + i * (fh + gap);
+    x.fillStyle = "#0b0d10"; x.fillRect(pad - 3, y - 3, fw + 6, fh + 6);
+    const k = Math.max(fw / sc.width, fh / sc.height), sw = fw / k, sh = fh / k;
+    x.drawImage(sc, (sc.width - sw) / 2, (sc.height - sh) / 2, sw, sh, pad, y, fw, fh);
+  });
+  x.textBaseline = "middle";
+  const fy = H - foot / 2;
+  x.font = '700 30px "Silkscreen", ui-monospace, monospace'; x.fillStyle = "#f5c542"; x.textAlign = "left";
+  x.fillText("PIXELR", pad, fy);
+  x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = "#9aa6b5"; x.textAlign = "right";
+  x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
+  const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
+  if (blob) await finish(blob, stamp() + "-booth.jpg");
+}
+$("shutter").onclick = async () => { if (rec) return rec.stop(); if (counting) { countCancel = true; sfx.click(); return; } if (!ready()) return; if (st.mode === "booth") return booth(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -238,10 +304,11 @@ function recTick() { const n = performance.now(); if (rec.state === "recording")
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (rec && !rec.file) rec.stop(); else if (rec) { rec.pause(); vid.pause(); } return; }
   if (rec?.state === "paused") { rec.last = performance.now(); rec.resume(); vid.play(); } if (st.screen === "camera" && stream?.getVideoTracks()[0]?.readyState === "ended") openCamera(); else if (st.screen === "camera") vid.play().catch(() => { }); dirty = true; });
 
-/* ---------- result & watermark ---------- */
-let out = null, outUrl = null, origBlob = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0;
+/* ---------- result, print frames & watermark ---------- */
+let out = null, outUrl = null, origBlob = null, origName = "", origTime = 0, wmSeq = 0, wmDeb = 0, wmFrame = "none";
 try {
-  $("wmOn").checked = localStorage.wmOn === "1";
+  wmFrame = localStorage.wmFrame || (localStorage.wmOn === "1" ? "stamp" : "none");
+  if (!["none", "stamp", "polaroid", "film35"].includes(wmFrame)) wmFrame = "none";
   $("wmName").value = localStorage.wmName || "";
   $("wmLoc").value = localStorage.wmLoc || "";
   $("wmTime").checked = localStorage.wmTime !== "0";
@@ -251,67 +318,129 @@ function wmFmtTime(ts) {
   const p = n => String(n).padStart(2, "0");
   return `${p(d.getDate())} ${mo} '${String(d.getFullYear()).slice(-2)}  ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-async function stampWatermark(blob, ts) {
-  const im = await createImageBitmap(blob), c = document.createElement("canvas");
-  c.width = im.width; c.height = im.height;
-  const x = c.getContext("2d"), W = c.width, H = c.height;
-  x.drawImage(im, 0, 0); im.close();
-  const base = Math.max(18, Math.round(Math.min(W, H) * 0.025)), pad = Math.round(base * 0.95);
+async function stampWatermark(blob, ts, frame = wmFrame) {
+  const im = await createImageBitmap(blob), iw = im.width, ih = im.height;
   const name = $("wmName").value.trim(), loc = $("wmLoc").value.trim(), showTime = $("wmTime").checked;
   const rightParts = [];
   if (loc) rightParts.push(loc);
   if (showTime) rightParts.push(wmFmtTime(ts));
   const rightText = rightParts.join(" · ");
+  const c = document.createElement("canvas");
+  let x;
+
+  if (frame === "polaroid") {
+    const side = Math.max(24, Math.round(Math.min(iw, ih) * 0.055));
+    const chin = Math.max(88, Math.round(Math.min(iw, ih) * 0.18));
+    const W = iw + side * 2, H = ih + side + chin;
+    c.width = W; c.height = H; x = c.getContext("2d");
+    x.fillStyle = "#f4f1e8"; x.fillRect(0, 0, W, H);
+    x.fillStyle = "#dad5c8"; x.fillRect(side - 2, side - 2, iw + 4, ih + 4);
+    x.drawImage(im, side, side, iw, ih); im.close();
+    const base = Math.max(18, Math.round(Math.min(iw, ih) * 0.028));
+    const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
+    const fMeta = `700 ${Math.round(base * 0.86)}px "Chakra Petch", system-ui, sans-serif`;
+    const cy = side + ih + chin * 0.52;
+    x.textBaseline = "middle";
+    x.font = fBrand; const bw = x.measureText("PIXELR").width;
+    x.font = fMeta; const nw = name ? x.measureText(" · " + name).width : 0, rw = rightText ? x.measureText(rightText).width : 0;
+    const stacked = rightText && (bw + nw + rw + side * 2.5 > W);
+    const y1 = stacked ? side + ih + chin * 0.36 : cy;
+    x.textAlign = "left"; x.font = fBrand; x.fillStyle = "#1c2026"; x.fillText("PIXELR", side, y1);
+    if (name) { x.font = fMeta; x.fillStyle = "#3a424d"; x.fillText(" · " + name, side + bw, y1); }
+    if (rightText) {
+      x.font = fMeta; x.fillStyle = "#5c6572";
+      if (stacked) { x.textAlign = "left"; x.fillText(rightText, side, side + ih + chin * 0.68); }
+      else { x.textAlign = "right"; x.fillText(rightText, W - side, cy); }
+    }
+    return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+  }
+
+  if (frame === "film35") {
+    const bar = Math.max(46, Math.round(Math.min(iw, ih) * 0.095));
+    const side = Math.max(18, Math.round(Math.min(iw, ih) * 0.032));
+    const W = iw + side * 2, H = ih + bar * 2;
+    c.width = W; c.height = H; x = c.getContext("2d");
+    x.fillStyle = "#101317"; x.fillRect(0, 0, W, H);
+    x.fillStyle = "#2b323b"; x.fillRect(side - 2, bar - 2, iw + 4, ih + 4);
+    x.drawImage(im, side, bar, iw, ih); im.close();
+    // Sprocket holes along top and bottom film borders
+    const sh = Math.round(bar * 0.42), sw = Math.round(sh * 0.72), pitch = Math.round(sw * 2.2);
+    const syTop = Math.round(bar * 0.16), syBot = H - syTop - sh;
+    x.fillStyle = "#262c35";
+    for (let sx = side; sx + sw <= W - side; sx += pitch) {
+      x.fillRect(sx, syTop, sw, sh);
+      x.fillRect(sx, syBot, sw, sh);
+    }
+    const base = Math.max(13, Math.round(bar * 0.24));
+    x.textBaseline = "middle";
+    x.font = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
+    x.fillStyle = "#f5c542";
+    x.textAlign = "left"; x.fillText("36A", side, Math.round(bar * 0.78));
+    x.textAlign = "right"; x.fillText("PIXELR 400", W - side, Math.round(bar * 0.78));
+    const botY = H - Math.round(bar * 0.78);
+    x.textAlign = "left"; x.fillText(name ? `PIXELR · ${name.toUpperCase()}` : "PIXELR", side, botY);
+    if (rightText) {
+      x.font = `700 ${Math.round(base * 0.95)}px "Chakra Petch", system-ui, sans-serif`;
+      x.textAlign = "right"; x.fillStyle = "#f5c542"; x.fillText(rightText, W - side, botY);
+    }
+    return new Promise(r => c.toBlob(r, "image/jpeg", .94));
+  }
+
+  // Default "stamp": classic Y2K digicam overlay at bottom edge
+  c.width = iw; c.height = ih; x = c.getContext("2d");
+  x.drawImage(im, 0, 0); im.close();
+  const base = Math.max(18, Math.round(Math.min(iw, ih) * 0.025)), pad = Math.round(base * 0.95);
   const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
   const fMeta = `700 ${Math.round(base * 0.84)}px "Chakra Petch", system-ui, sans-serif`;
   x.font = fBrand; const brandW = x.measureText("PIXELR").width;
   x.font = fMeta; const nameW = name ? x.measureText(" · " + name).width : 0, rightW = rightText ? x.measureText(rightText).width : 0;
-  const stacked = rightText && (brandW + nameW + rightW + pad * 3 > W);
+  const stacked = rightText && (brandW + nameW + rightW + pad * 3 > iw);
   const bandH = Math.round(base * (stacked ? 4.4 : 3.1));
-  const grad = x.createLinearGradient(0, H - bandH, 0, H);
+  const grad = x.createLinearGradient(0, ih - bandH, 0, ih);
   grad.addColorStop(0, "rgba(13, 16, 20, 0)");
   grad.addColorStop(0.55, "rgba(13, 16, 20, 0.52)");
   grad.addColorStop(1, "rgba(13, 16, 20, 0.82)");
-  x.fillStyle = grad; x.fillRect(0, H - bandH, W, bandH);
+  x.fillStyle = grad; x.fillRect(0, ih - bandH, iw, bandH);
   x.textBaseline = "bottom"; x.shadowColor = "rgba(0, 0, 0, 0.85)"; x.shadowBlur = Math.max(3, Math.round(base * 0.16)); x.shadowOffsetY = 2;
-  const y1 = stacked ? H - pad - Math.round(base * 1.15) : H - pad;
+  const y1 = stacked ? ih - pad - Math.round(base * 1.15) : ih - pad;
   x.textAlign = "left"; x.font = fBrand; x.fillStyle = "#f5c542"; x.fillText("PIXELR", pad, y1);
   if (name) { x.font = fMeta; x.fillStyle = "#eef2f6"; x.fillText(" · " + name, pad + brandW, y1); }
   if (rightText) {
     x.font = fMeta; x.fillStyle = "rgba(238, 242, 246, 0.92)";
-    if (stacked) { x.textAlign = "left"; x.fillText(rightText, pad, H - pad); }
-    else { x.textAlign = "right"; x.fillText(rightText, W - pad, H - pad); }
+    if (stacked) { x.textAlign = "left"; x.fillText(rightText, pad, ih - pad); }
+    else { x.textAlign = "right"; x.fillText(rightText, iw - pad, ih - pad); }
   }
   return new Promise(r => c.toBlob(r, "image/jpeg", .94));
 }
 function syncWmUI(video) {
   $("wmbox").hidden = video;
-  const on = !video && $("wmOn").checked;
+  const on = !video && wmFrame !== "none";
   $("wmFields").hidden = !on;
   $("wmTimeWrap").hidden = !on;
+  document.querySelectorAll("#frameBar button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
 }
 async function renderOut() {
   if (!origBlob) return;
-  const seq = ++wmSeq, video = origBlob.type.startsWith("video"), useWm = !video && $("wmOn").checked;
-  const activeBlob = useWm ? await stampWatermark(origBlob, origTime) : origBlob;
+  const seq = ++wmSeq, video = origBlob.type.startsWith("video"), useWm = !video && wmFrame !== "none";
+  const activeBlob = useWm ? await stampWatermark(origBlob, origTime, wmFrame) : origBlob;
   if (seq !== wmSeq || !origBlob) return;
   if (outUrl) URL.revokeObjectURL(outUrl);
   out = new File([activeBlob], origName, { type: activeBlob.type });
   outUrl = URL.createObjectURL(activeBlob);
   const img = $("shot").querySelector("img");
   if (img) img.src = outUrl;
-  const can = !!navigator.canShare?.({ files: [out] }), mine = out; ready2 = {};
+  const can = nativeApp || !!navigator.canShare?.({ files: [out] }), mine = out; ready2 = {};
   if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(activeBlob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
 }
 function saveWmPrefs() {
   try {
-    localStorage.wmOn = $("wmOn").checked ? "1" : "0";
+    localStorage.wmFrame = wmFrame;
     localStorage.wmName = $("wmName").value.trim();
     localStorage.wmLoc = $("wmLoc").value.trim();
     localStorage.wmTime = $("wmTime").checked ? "1" : "0";
   } catch { }
 }
-$("wmOn").onchange = () => { sfx.click(); saveWmPrefs(); syncWmUI(false); renderOut(); };
+document.querySelectorAll("#frameBar button").forEach(b => b.onclick = () => { wmFrame = b.dataset.frame; sfx.click(); saveWmPrefs(); syncWmUI(false); renderOut(); });
 $("wmTime").onchange = () => { sfx.click(); saveWmPrefs(); renderOut(); };
 for (const id of ["wmName", "wmLoc"]) $(id).oninput = () => { saveWmPrefs(); clearTimeout(wmDeb); wmDeb = setTimeout(renderOut, 150); };
 $("wmPin").onclick = () => {
@@ -381,7 +510,7 @@ function show(blob, name, item = null, at = -1) { if (outUrl) URL.revokeObjectUR
   const m = document.createElement(video ? "video" : "img"); m.src = outUrl; if (video) { m.controls = m.loop = m.playsInline = true; vid.pause(); } else m.alt = "Your pix"; $("shot").replaceChildren(m);
   $("rSave").textContent = nativeApp ? "Save to Gallery" : viaShare ? "Save to Photos" : android ? "Save to phone" : "Download"; $("rSave").onclick = viaShare && !nativeApp ? () => { $("saveHint").textContent = `In the menu that opens, choose Save ${video ? "Video" : "Image"}.`; share(); } : download;
   $("rAlt").textContent = "Download"; $("rAlt").onclick = download; $("rAlt").hidden = !viaShare; $("sharebox").hidden = !can;
-  if (!video && $("wmOn").checked) renderOut();
+  if (!video && wmFrame !== "none") renderOut();
   else if (can && !video) (async () => { for (const [k, h] of [["story", 1920], ["post", 1350]]) { const f = await reframe(blob, 1080, h); if (out === mine) ready2[k] = f; else return; } })().catch(console.warn);
   $("apps").replaceChildren(...shareList(video).map(([label, hint, kind]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => { $("saveHint").textContent = hint; share((!video && ready2[kind]) || out); }; return b; }));
   $("saveHint").textContent = !can ? "To share it, save it first, then add it from the app." : video && webm ? "This browser records WebM video. Instagram may not accept it." : ""; $("rBack").textContent = at >= 0 ? "Back to your pix" : st.screen === "camera" ? "Back to camera" : "Keep editing"; if (!$("result").open) $("result").showModal(); }

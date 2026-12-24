@@ -16,6 +16,7 @@
 <main id="stage" aria-label="Preview">
   <canvas id="view"></canvas>
   <svg id="grid" aria-hidden="true"></svg>
+  <div id="screenFlash" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
   <div id="top">
     <button class="slot" id="back" data-i="close" aria-label="Back to camera"></button><h1 id="brand" aria-label="Pixelr"><img src="pixelr-192.png" alt=""><span>Pixelr</span></h1><i></i>
@@ -58,7 +59,7 @@
     <div id="adjbtns"><button id="aReset">Reset</button><button id="aAll">Reset all</button><button id="aDone">Filters</button></div>
     <small id="proNote" hidden>This browser sets ISO, shutter and focus by itself.</small>
   </div>
-  <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button></div>
+  <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="booth" aria-pressed="false">Booth</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button></div>
   <div id="actions">
     <button class="slot lg" id="galBtn" data-i="gallery" aria-label="Your pix"></button>
     <button class="slot lg" id="pick" data-i="open" aria-label="Open a pix or video"></button>
@@ -81,7 +82,12 @@
   <div id="shot"></div>
   <div id="wmbox">
     <div id="wmHead">
-      <label class="wm-toggle"><span>Watermark</span><input type="checkbox" role="switch" id="wmOn"></label>
+      <div id="frameBar" role="group" aria-label="Print frame">
+        <button type="button" data-frame="none" aria-pressed="true">Clean</button>
+        <button type="button" data-frame="stamp" aria-pressed="false">Stamp</button>
+        <button type="button" data-frame="polaroid" aria-pressed="false">Polaroid</button>
+        <button type="button" data-frame="film35" aria-pressed="false">35mm</button>
+      </div>
       <label class="wm-chip" id="wmTimeWrap" hidden><input type="checkbox" id="wmTime" checked><span>Time</span></label>
     </div>
     <div id="wmFields" hidden>
