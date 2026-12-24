@@ -1,0 +1,53 @@
+"use strict";
+/* The Pixelr gallery: everything you shoot is kept on this device. Loaded after app.js. */
+const galDB = () => new Promise((ok, no) => { const r = indexedDB.open("pixelr", 1); r.onupgradeneeded = () => { r.result.createObjectStore("meta", { keyPath: "id" }); r.result.createObjectStore("data"); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function galRun(mode, fn) { const db = await galDB(); try { return await new Promise((ok, no) => { const t = db.transaction(["meta", "data"], mode), r = fn(t.objectStore("meta"), t.objectStore("data")); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => no(t.error || Error("storage")); }); } finally { db.close(); } }
+const galList = async () => (await galRun("readonly", m => m.getAll())).reverse();
+const mended = b => wholeVideo(b).catch(e => (console.warn(e), b));
+const galFile = async i => new File([await mended(new Blob([await galRun("readonly", (m, d) => d.get(i.id))], { type: i.type }))], i.name, { type: i.type });
+const galDrop = ids => galRun("readwrite", (m, d) => { ids.forEach(id => { m.delete(id); d.delete(id); }); });
+
+let items = [], picked = null, urls = [], autoSave = false, lastId = 0; try { autoSave = !iOS && localStorage.autosave === "1"; } catch { }
+async function thumbOf(from, w, h) { const c = document.createElement("canvas"); c.width = c.height = 256; const k = Math.max(256 / w, 256 / h), x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(from, (256 - w * k) / 2, (256 - h * k) / 2, w * k, h * k); return (await new Promise(r => c.toBlob(r, "image/jpeg", .82))).arrayBuffer(); }
+async function keep(blob, name) { const video = blob.type.startsWith("video"); let thumb;
+  if (video) { paint(); thumb = thumbOf(view, view.width, view.height); dirty = true; } else { const im = await createImageBitmap(blob); thumb = thumbOf(im, im.width, im.height); thumb.finally(() => im.close()); }
+  const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb }, data = await blob.arrayBuffer();
+  await galRun("readwrite", (m, d) => { m.put(item); d.put(data, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
+/* every finished pix or video comes through here */
+let lastName = "", nth = 1;
+async function finish(blob, name) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
+  blob = await mended(blob); let item = null; try { item = await keep(blob, name); } catch (e) { console.warn(e); }
+  if (autoSave) { saveFile(new File([blob], name, { type: blob.type })); toast(item ? "Saved to your phone and gallery." : "Saved to your phone. The Pixelr gallery is full or blocked.", 1800); if (st.screen === "video") vid.play().then(playIcon, playIcon); dirty = true; return; }
+  show(blob, name, item); if (!item) $("saveHint").textContent = "This one isn't in your Pixelr gallery: storage is full or blocked. Save it now."; }
+function saveFile(f) { const a = document.createElement("a"), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+
+let faceUrl; function galFace(i) { const b = $("galBtn"); if (faceUrl) URL.revokeObjectURL(faceUrl); faceUrl = null; if (!i) return icon(b, "gallery"); const m = new Image(); m.alt = ""; m.src = faceUrl = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); b.replaceChildren(m); }
+async function galDraw() { try { items = await galList(); } catch (e) { console.warn(e); items = []; } urls.forEach(u => URL.revokeObjectURL(u)); urls = []; galFace(items[0]);
+  $("galGrid").replaceChildren(...items.map((i, n) => { const b = document.createElement("button"), m = new Image(), v = i.type.startsWith("video"), u = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); urls.push(u); m.src = u; m.alt = ""; b.append(m); b.setAttribute("aria-label", `${v ? "Video" : "Pix"}, ${new Date(i.id).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+    if (v) { const s = document.createElement("i"); icon(s, "play"); b.append(s); } b.onclick = () => picked ? galPick(i, b) : galOpen(n); return b; }));
+  $("galEmpty").hidden = items.length > 0; $("galSelect").hidden = !items.length; galBar(); }
+function galBar() { const n = picked?.size || 0; $("galSelect").textContent = picked ? "Cancel" : "Select"; $("galActs").hidden = !picked; $("gal").classList.toggle("picking", !!picked); $("galTitle").textContent = !picked ? "Your pix" : n ? `${n} selected` : "Select pix";
+  $("galShare").disabled = $("galDel").disabled = !n; $("galDel").textContent = "Delete"; $("galShare").textContent = iOS ? "Save or share" : "Share"; $("galShare").hidden = !navigator.canShare; $("galSave").hidden = iOS; $("galSave").disabled = !n; }
+// files are read as you select them, so the share menu can open straight away
+async function galPick(i, b) { if (picked.has(i.id)) picked.delete(i.id); else picked.set(i.id, null); b.setAttribute("aria-pressed", picked.has(i.id)); galBar(); if (picked.has(i.id)) { const p = picked, f = await galFile(i).catch(() => null); if (f && p.has(i.id)) p.set(i.id, f); } }
+const galFiles = () => [...picked.values()].filter(Boolean);
+async function galOpen(n) { const i = items[n]; try { show(await galFile(i), i.name, i, n); } catch (e) { console.warn(e); toast("That one couldn't be opened."); } }
+function galStop() { picked = null; for (const b of $("galGrid").children) b.removeAttribute("aria-pressed"); galBar(); }
+
+$("galBtn").onclick = async () => { if (rec) return; picked = null; await galDraw(); $("gal").showModal(); $("galGrid").scrollTop = 0; };
+$("galClose").onclick = () => $("gal").close(); $("gal").onclose = () => { galStop(); dirty = true; };
+$("galSelect").onclick = () => { if (picked) return galStop(); picked = new Map(); for (const b of $("galGrid").children) b.setAttribute("aria-pressed", false); galBar(); };
+$("galShare").onclick = async () => { const files = galFiles(); if (!navigator.canShare?.({ files })) return $("galNote").textContent = "These can't be shared together. Try fewer, or only pix or only videos."; try { await navigator.share({ files }); galStop(); } catch (e) { if (e.name !== "AbortError") $("galNote").textContent = "Sharing didn't open. Try fewer at once."; } };
+$("galSave").onclick = async () => { const f = galFiles(); galStop(); for (const x of f) { saveFile(x); await wait(350); } };
+$("galDel").onclick = async () => { const b = $("galDel"), n = picked.size; if (!b.textContent.startsWith("Tap")) return b.textContent = `Tap again to delete ${n}`; await galDrop([...picked.keys()]); picked = null; await galDraw(); };
+
+/* delete, and swipe between pix, on the viewing screen */
+$("rDel").onclick = async () => { const b = $("rDel"); if (!b.textContent.startsWith("Tap")) return b.textContent = "Tap again to delete"; await galDrop([shown.item.id]); $("result").close(); await galDraw(); };
+let sx = null; $("shot").addEventListener("pointerdown", e => { sx = [e.clientX, e.clientY]; });
+$("shot").addEventListener("pointerup", e => { if (!sx || shown.at < 0) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; const n = shown.at + (dx < 0 ? 1 : -1); if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && items[n]) galOpen(n); });
+addEventListener("keydown", e => { if (!$("result").open || shown.at < 0) return; const n = shown.at + (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : NaN); if (items[n]) galOpen(n); });
+
+/* auto-save switch */
+$("autoSave").checked = autoSave; $("autoSave").onchange = e => { autoSave = e.target.checked; try { localStorage.autosave = autoSave ? "1" : "0"; } catch { } };
+$("autoRow").hidden = iOS; $("galNote").textContent = iOS ? "iPhone doesn't let websites save to Photos by themselves. Tap Select, choose some, then Save or share to add them to Photos." : android ? "Auto-saved pix go to Downloads, which your phone's gallery shows as an album." : "Auto-saved pix go to your downloads folder.";
+galList().then(l => { lastId = l[0]?.id || 0; galFace(l[0]); }).catch(() => { });

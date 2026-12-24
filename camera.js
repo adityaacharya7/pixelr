@@ -1,0 +1,110 @@
+"use strict";
+/* Camera hardware, zoom, tap to focus, composition grids and the adjust panel. Loaded after app.js. */
+
+/* ---------- hardware controls, only where the phone's browser offers them ---------- */
+const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1 };
+async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again = true; return true; } hw.busy = true; let ok = true;
+  do { hw.again = false; const t = hw.track, want = { ...hw.cons }; try { await t.applyConstraints({ advanced: [want] }); if (t === hw.track && want.zoom) hw.zoom = Math.min(1, want.zoom / hw.unit); } catch (e) { console.warn(e); ok = false; } } while (hw.again);
+  hw.busy = false; dirty = true; return ok; }
+function camSet(o) { for (const k in o) o[k] === undefined ? delete hw.cons[k] : hw.cons[k] = o[k]; return camPush(); }
+const has = (k, v) => Array.isArray(hw.caps[k]) && hw.caps[k].includes(v);
+const range = k => { const c = hw.caps[k]; return c && typeof c === "object" && c.max > c.min ? c : null; };
+function camReady(track) { hw.track = track; hw.caps = track?.getCapabilities?.() || {}; hw.cons = {}; hw.zoom = 1; const z = range("zoom"); hw.unit = z && z.min >= 10 ? z.min : 1; st.meter = 1;
+  const s = track?.getSettings?.() || {}; if (z) hw.cons.zoom = Math.max(z.min, hw.unit); if (has("focusMode", "continuous")) hw.cons.focusMode = "continuous"; if (has("exposureMode", "continuous")) hw.cons.exposureMode = "continuous";
+  if (Object.keys(hw.cons).length) camPush(); pro = {}; proFrom = s; resetZoom(); if (!$("adjbox").hidden) buildKnobs(); }
+
+/* ---------- zoom ----------
+   Done on the picture itself, so it follows your fingers exactly. The lens answers late, which made
+   zoom jump and spring back, so it is only used to switch to a wide lens below 1x (and in Pro mode). */
+const wide = () => { const z = st.screen === "camera" && range("zoom"); return z && z.min / hw.unit < .95 ? z.min / hw.unit : 0; };
+const zMin = () => wide() || 1, zMax = () => 10;
+const digital = () => Math.max(1, st.zoom / (st.screen === "camera" ? hw.zoom : 1));
+let onWide = false, zoomRun = 0;
+function setZoom(v) { st.zoom = Math.min(zMax(), Math.max(zMin(), v)); if (st.zoom <= 1) st.pan = [0, 0];
+  const w = wide(), want = !!w && (st.zoom < .9 || (onWide && st.zoom < 1)); if (want !== onWide) { onWide = want; if (range("zoom")) camSet({ zoom: want ? range("zoom").min : pro.zoom ?? hw.unit }); }
+  $("zoom").textContent = +st.zoom.toFixed(1) + "×"; $("zoom").setAttribute("aria-label", `Zoom, now ${st.zoom.toFixed(1)} times`); touched = performance.now(); dirty = true; }
+function resetZoom() { zoomRun++; onWide = false; st.pan = [0, 0]; setZoom(1); }
+// button taps glide to the new zoom; never past it
+function zoomTo(v) { const run = ++zoomRun, a = st.zoom, t0 = performance.now(); if (calm || a < 1 || v < 1) return setZoom(v); const f = now => { if (run !== zoomRun) return; const t = Math.min(1, Math.max(0, (now - t0) / 180)); setZoom(a * (v / a) ** (1 - (1 - t) ** 3)); if (t < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }
+$("zoom").onclick = () => { const s = [...(wide() ? [wide()] : []), 1, 2, 3, 5]; zoomTo(s.find(v => v > st.zoom + .05) ?? s[0]); };
+const middle = () => { const p = [...fingers.values()], r = view.getBoundingClientRect(); return [((p[0].x + p[1].x) / 2 - r.left) / r.width, ((p[0].y + p[1].y) / 2 - r.top) / r.height]; };
+function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); if (st.screen === "camera" || st.zoom <= 1) return;
+  // on uploads, keep the spot between your fingers under your fingers
+  const b = framing(true).crop, m = middle(); st.pan = [0, 1].map(i => { const w = b[i + 2] / st.zoom, at = c0[i] + m0[i] * c0[i + 2] - m[i] * w; return Math.max(-1, Math.min(1, (at - b[i]) / ((b[i + 2] - w) / 2) - 1)); }); }
+
+/* ---------- touch: tap to focus, pinch to zoom, drag to move, swipe to change, hold to compare ---------- */
+const fingers = new Map(); let g = null; const stageEl = $("stage");
+const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#gridmenu") || !ready()) return; $("gridmenu").hidden = true; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) g = { x: e.clientX, y: e.clientY, at: performance.now(), pan: [...st.pan], hold: setTimeout(() => { if (g) { g.used = true; st.peek = true; dirty = true; } }, 420) };
+  else if (g && fingers.size === 2) { clearTimeout(g.hold); st.peek = false; g.used = true; zoomRun++; g.pinch = [gap(), st.zoom, middle(), framing().crop]; } });
+addEventListener("pointermove", e => { if (!g || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (g.pinch && fingers.size === 2) return pinch(); if (g.pinch) return; const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (Math.hypot(dx, dy) > 12 && !st.peek) { clearTimeout(g.hold); g.moved = true; touched = performance.now(); if (st.screen !== "camera" && st.zoom > 1 && !g.pinch) { g.used = true; const r = view.getBoundingClientRect(), k = 2 / (digital() - 1); st.pan = [g.pan[0] - dx / r.width * k, g.pan[1] - dy / r.height * k].map(v => Math.max(-1, Math.min(1, v))); dirty = true; } } });
+function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) return; const q = g; g = null; clearTimeout(q.hold); if (st.peek) { st.peek = false; dirty = true; } if (q.used || e.type !== "pointerup") return;
+  const dx = e.clientX - q.x, dy = e.clientY - q.y; if (q.moved) { if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) { const l = looksIn(st.fx === FX[0] ? st.cat : st.fx.cat); choose(l[(l.indexOf(st.fx) + (dx < 0 ? 1 : -1) + l.length) % l.length]); } }
+  else if (st.screen === "camera") focusAt(e.clientX, e.clientY); }
+addEventListener("pointerup", lift); addEventListener("pointercancel", lift); stageEl.addEventListener("contextmenu", e => e.preventDefault());
+stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready()) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
+
+let focusT, meterT;
+function focusAt(X, Y) { const r = view.getBoundingClientRect(), a = (X - r.left) / r.width, b = (Y - r.top) / r.height; if (a < 0 || b < 0 || a > 1 || b > 1) return;
+  const s = stageEl.getBoundingClientRect(), box = $("focus"), c = framing().crop, x = c[0] + a * c[2], y = c[1] + b * c[3]; box.style.left = X - s.left + "px"; box.style.top = Y - s.top + "px"; box.classList.remove("on"); void box.offsetWidth; box.classList.add("on"); clearTimeout(focusT);
+  // brighten or darken for the tapped spot, unless the camera can do that itself
+  const point = !!navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest && (has("focusMode", "single-shot") || has("focusMode", "continuous")); clearTimeout(meterT);
+  const meters = point && (has("exposureMode", "single-shot") || has("exposureMode", "continuous")) && !pro.iso && !pro.exposureTime;
+  if (!meters) { const [w, h] = dims(vid), k = Math.min(w, h) * .14 / digital(); px.drawImage(vid, Math.max(0, x * w - k / 2), Math.max(0, y * h - k / 2), k, k, 0, 0, 48, 48); const d = px.getImageData(0, 0, 48, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 587520;
+    m = Math.min(.93, Math.max(.04, m)); st.meter = Math.min(1.7, Math.max(.45, 1 + (Math.log(.46) / Math.log(m) - 1) * .7)); meterT = setTimeout(() => { st.meter = 1; }, 12000); } else st.meter = 1;
+  if (point) { delete pro.focusDistance; camSet({ focusDistance: undefined, pointsOfInterest: [{ x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) }], focusMode: has("focusMode", "single-shot") ? "single-shot" : "continuous", ...(meters ? { exposureMode: has("exposureMode", "single-shot") ? "single-shot" : "continuous" } : {}) });
+    focusT = setTimeout(() => { if (st.screen === "camera" && !pro.focusDistance) camSet({ pointsOfInterest: undefined, ...(has("focusMode", "continuous") ? { focusMode: "continuous" } : {}), ...(meters && !pro.iso && !pro.exposureTime && has("exposureMode", "continuous") ? { exposureMode: "continuous" } : {}) }); }, 6000); if (!$("adjbox").hidden) syncKnob(); } }
+
+/* ---------- composition grids: on screen only, never saved ---------- */
+const GRIDS = ["Off", "Thirds", "Golden ratio", "Golden spiral", "Spiral, flipped", "Golden triangles", "Diagonals", "Square", "Center"];
+let gridAt = "";
+function drawGrid() { const W = parseFloat(view.style.width) || 0, H = parseFloat(view.style.height) || 0, key = !ready() ? "" : [st.grid, W, H].join(); if (key === gridAt) return; gridAt = key; const el = $("grid"); el.style.width = W + "px"; el.style.height = H + "px"; el.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const l = (a, b, c, d) => `M${a * W} ${b * H}L${c * W} ${d * H}`, cross = v => v.map(t => l(t, 0, t, 1) + l(0, t, 1, t)).join(""), f = .381966; let p = "";
+  if (key) switch (st.grid) {
+    case 1: p = cross([1 / 3, 2 / 3]); break; case 2: p = cross([f, 1 - f]); break; case 3: case 4: p = spiral(W, H, st.grid === 4); break;
+    case 5: { const k = W * W / (W * W + H * H); p = l(0, 1, 1, 0) + l(0, 0, 1 - k, k) + l(1, 1, k, 1 - k); break; }
+    case 6: { const m = Math.min(W, H); p = `M0 0L${m} ${m}M${W} 0L${W - m} ${m}M0 ${H}L${m} ${H - m}M${W} ${H}L${W - m} ${H - m}`; break; }
+    case 7: p = cross([.25, .5, .75]); break; case 8: { const s = Math.min(W, H) * .07; p = l(.5, 0, .5, 1) + l(0, .5, 1, .5) + `M${W / 2 - s} ${H / 2 - s}h${2 * s}v${2 * s}h${-2 * s}z`; } }
+  el.innerHTML = `<path d="${p}" class="under"/><path d="${p}"/>`; }
+function spiral(W, H, flip) { const tall = H > W, PHI = 1.618034; let x = 0, y = 0, w = PHI, h = 1, d = ""; const P = (a, b) => { a /= PHI; if (flip) { a = 1 - a; } return tall ? `${b * W} ${a * H}` : `${a * W} ${b * H}`; }, sx = tall ? W : W / PHI, sy = tall ? H / PHI : H, sw = tall === flip ? 1 : 0;
+  for (let i = 0; i < 9; i++) { const k = i % 4, s = Math.min(w, h), arc = (a, b, c, e) => d += `M${P(a, b)}A${s * sx} ${s * sy} 0 0 ${sw} ${P(c, e)}`, cut = (a, b, c, e) => d += `M${P(a, b)}L${P(c, e)}`;
+    if (k === 0) { arc(x, y + h, x + s, y); cut(x + s, y, x + s, y + h); x += s; w -= s; } else if (k === 1) { arc(x, y, x + s, y + s); cut(x, y + s, x + w, y + s); y += s; h -= s; }
+    else if (k === 2) { arc(x + w, y, x + w - s, y + s); cut(x + w - s, y, x + w - s, y + h); w -= s; } else { arc(x + w, y + h, x, y + h - s); cut(x, y + h - s, x + w, y + h - s); h -= s; } } return d; }
+GRIDS.forEach((n, i) => { const b = document.createElement("button"); b.textContent = n; b.onclick = () => { st.grid = i; $("gridmenu").hidden = true; markGrid(); drawGrid(); try { localStorage.grid = i; } catch { } }; $("gridmenu").append(b); });
+function markGrid() { [...$("gridmenu").children].forEach((b, i) => b.setAttribute("aria-pressed", i === st.grid)); $("gridBtn").setAttribute("aria-pressed", st.grid > 0); }
+$("gridBtn").onclick = () => $("gridmenu").hidden = !$("gridmenu").hidden;
+try { st.grid = +localStorage.grid % GRIDS.length || 0; } catch { } markGrid();
+
+/* ---------- adjust panel; in Pro mode the camera's own controls come first ---------- */
+let pro = {}, proFrom = {}, knob = "bright";
+const signed = v => (v > 50 ? "+" : "") + Math.round(v - 50), plain = v => String(Math.round(v));
+const SOFTWARE = [["size", "Size", signed], ["bright", "Brightness", signed], ["contrast", "Contrast", signed], ["highs", "Highlights", signed], ["shadows", "Shadows", signed], ["temp", "Warmth", signed], ["tint", "Tint", signed], ["color", "Color", signed], ["sharp", "Sharpness", plain], ["fade", "Fade", plain], ["grain", "Grain", plain], ["vignette", "Vignette", plain]];
+const HARDWARE = [
+  ["iso", "ISO", v => Math.round(v), true, { exposureMode: "manual" }, "exposureMode"], ["exposureTime", "Shutter", v => v < 5000 ? `1/${Math.max(1, Math.round(10000 / v))} s` : (v / 10000).toFixed(1) + " s", true, { exposureMode: "manual" }, "exposureMode"],
+  ["focusDistance", "Focus", v => v < 1 ? `${Math.round(v * 100)} cm` : v > 50 ? "Far" : v.toFixed(1) + " m", true, { focusMode: "manual" }, "focusMode"], ["colorTemperature", "White balance", v => Math.round(v) + " K", false, { whiteBalanceMode: "manual" }, "whiteBalanceMode"], ["exposureCompensation", "Exposure", v => (v > 0 ? "+" : "") + v.toFixed(1) + " EV", false, {}, null],
+  ["zoom", "Lens zoom", v => (v / hw.unit).toFixed(1) + "×", true, {}, null]];
+const hwKnobs = () => st.screen === "camera" ? HARDWARE.filter(([k, , , , , mode]) => range(k) && (!mode || has(mode, "manual"))) : [];
+const logs = k => range(k).min > 0 && HARDWARE.find(h => h[0] === k)[3];
+const toVal = (k, t) => { const { min, max } = range(k); t /= 100; return logs(k) ? min * (max / min) ** t : min + (max - min) * t; }, toPos = (k, v) => { const { min, max } = range(k); v = Math.min(max, Math.max(min, v)); return 100 * (logs(k) ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min)); };
+function buildKnobs() { const list = [...(st.mode === "pro" ? hwKnobs() : []), ...SOFTWARE.filter(([k]) => k !== "size" || st.fx.cols)]; if (!list.some(k => k[0] === knob)) knob = list.find(k => k[0] === "bright") && st.mode !== "pro" ? "bright" : list[0][0];
+  $("knobs").replaceChildren(...list.map(([k, n]) => { const b = document.createElement("button"); b.dataset.k = k; b.textContent = n; b.onclick = () => { knob = k; syncKnob(); b.scrollIntoView({ inline: "center", block: "nearest" }); }; return b; })); syncKnob(); }
+function syncKnob() { const h = hwKnobs().find(k => k[0] === knob), s = SOFTWARE.find(k => k[0] === knob); let pos, text, auto = false;
+  if (h) { const now = proFrom[knob]; auto = pro[knob] === undefined; const v = pro[knob] ?? now ?? toVal(knob, 50); pos = toPos(knob, v); text = auto ? "Auto" : h[2](v); } else { pos = knob === "size" ? st.sizes[st.fx.id] ?? 50 : st.adj[knob]; text = s[2](pos); }
+  $("dial").value = pos; $("dial").step = h ? .5 : 1; $("dial").setAttribute("aria-label", (h || s)[1]); $("dial").setAttribute("aria-valuetext", text); $("dialVal").textContent = text; $("aReset").textContent = h ? "Auto" : "Reset"; $("aReset").disabled = h ? auto : false;
+  for (const b of $("knobs").children) { const k = b.dataset.k, on = k === knob; b.setAttribute("aria-pressed", on); b.classList.toggle("set", pro[k] !== undefined || (k === "size" ? (st.sizes[st.fx.id] ?? 50) !== 50 : k in S0 && st.adj[k] !== S0[k])); }
+  $("proNote").hidden = !(st.mode === "pro" && st.screen === "camera" && !hwKnobs().length); }
+$("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[0] === knob); if (h) { pro[knob] = toVal(knob, v); if (knob === "zoom") { pro.zoom = Math.max(hw.unit, pro.zoom); if (onWide) { onWide = false; st.zoom = 1; } } const o = { ...h[4], [knob]: pro[knob] };
+    if (h[5] === "exposureMode") for (const k of ["iso", "exposureTime"]) if (range(k)) { const s = pro[k] ?? proFrom[k]; if (s) o[k] = s; } if (h[5] === "focusMode") { clearTimeout(focusT); o.pointsOfInterest = undefined; } camSet(o); }
+  else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
+$("aReset").onclick = () => { const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? (onWide ? range("zoom").min : hw.unit) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); camSet(o); }
+  else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
+function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
+$("adjust").onclick = () => showAdj($("adjbox").hidden); $("aDone").onclick = () => { showAdj(false); refreshThumbs(); };
+$("aAll").onclick = () => { const f = st.fx; st.adj = { ...S0, ...f.adj }; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) { pro = {}; hw.cons = { ...(hw.cons.zoom ? { zoom: onWide ? range("zoom").min : hw.unit } : {}), ...(hw.cons.torch !== undefined ? { torch: hw.cons.torch } : {}) }; for (const k of ["focusMode", "exposureMode", "whiteBalanceMode"]) if (has(k, "continuous")) hw.cons[k] = "continuous"; if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min); camPush(); } dirty = true; syncKnob(); };
+
+/* live brightness graph for Pro mode */
+function histogram(v) { const c = $("histo"), x = c.getContext("2d"), n = new Uint16Array(64); for (const a of v) n[Math.min(63, a / 4 | 0)]++; const m = Math.max(12, [...n].sort((a, b) => b - a)[2]); x.clearRect(0, 0, 128, 48); x.fillStyle = "#fff"; n.forEach((a, i) => { const h = Math.min(46, a / m * 44); x.fillRect(i * 2, 48 - h, 2, h); }); if (n[63] > 90) { x.fillStyle = "#ff6a55"; x.fillRect(122, 0, 6, 6); } if (n[0] > 90) { x.fillStyle = "#6fb7ff"; x.fillRect(0, 0, 6, 6); } }
+boot();

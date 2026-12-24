@@ -1,0 +1,304 @@
+"use strict";
+/* Pixelr effects engine. Every effect is a small GLSL function fx(p),
+   where p is the pixel position from the top left. To add one, append to FX. */
+
+const GLSL_HEAD = `#version 300 es
+precision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;
+uniform sampler2D src,chars;uniform sampler2DArray blocks,emoji;uniform sampler3D blockLut,emojiLut;
+uniform vec4 PR[8];uniform vec2 R,C;uniform vec3 D;uniform float T,F,X;out vec4 outc;
+float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
+vec3 S(vec2 p,float w){return textureLod(src,p/R,log2(max(w,1.))).rgb;}
+vec3 K(vec2 m){vec3 a=S(m,C.x*.7);return clamp(a+(a-S(m,C.x*3.))*.4,0.,1.);}
+float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1)),f.x),f.y);}
+float b2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}
+float b4(vec2 a){return b2(.5*a)*.25+b2(a);}
+float bayer(vec2 a){return b4(.5*a)*.25+b2(a)+.0078;}
+float E(vec2 p,float w){float a=L(S(p+vec2(-w,-w),w)),b=L(S(p+vec2(0,-w),w)),c=L(S(p+vec2(w,-w),w)),d=L(S(p+vec2(-w,0),w)),e=L(S(p+vec2(w,0),w)),f=L(S(p+vec2(-w,w),w)),g=L(S(p+vec2(0,w),w)),h=L(S(p+vec2(w,w),w));
+return length(vec2(c+2.*e+h-a-2.*d-f,f+2.*g+h-a-2.*b-c));}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+float ink(vec2 p,int slot){ivec2 q=ivec2(p-floor(p/C)*C);return texelFetch(chars,ivec2(slot%16,slot/16)*ivec2(C)+q,0).r;}
+float glyph(vec2 p,float g){return ink(p,int(clamp(g,0.,.999)*64.));}
+float dots(vec2 p,float s,float a,float v){vec2 q=rot(a)*p/s;float d=length(fract(q)-.5),r=sqrt(clamp(v,0.,1.))*.72,w=1./s;return smoothstep(r+w,r-w,d);}
+`;
+const CELL = `vec2 c=floor(p/C),m=(c+.5)*C,q=(p-c*C)/C;`;
+const rgb = h => [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16));
+const pick = hexes => { hexes = hexes.split(" "); const n = hexes.length;
+  return `vec3 pick(vec3 k){vec3 P[${n}]=vec3[${n}](${hexes.map(h => `vec3(${rgb(h).map(v => (v / 255).toFixed(3))})`)});
+  float d=9.;vec3 r=k;for(int i=0;i<${n};i++){vec3 e=(P[i]-k)*vec3(.8,1.,.65);float x=dot(e,e);if(x<d){d=x;r=P[i];}}return r;}`; };
+const ramp = hexes => { hexes = hexes.split(" "); const n = hexes.length;
+  return `vec3 ramp(float v){vec3 P[${n}]=vec3[${n}](${hexes.map(h => `vec3(${rgb(h).map(x => (x / 255).toFixed(3))})`)});
+  v=clamp(v,0.,1.)*${(n - 1).toFixed(1)};int i=min(int(v),${n - 2});return mix(P[i],P[i+1],v-float(i));}`; };
+
+const NES = "000000 fcfcfc 7c7c7c bcbcbc a81000 f83800 f87858 fca044 f8b800 503000 ac7c00 f0d0b0 00a800 b8f818 006800 0058f8 3cbcfc a4e4fc 0000bc 6844fc d800cc f878f8 881400 008888";
+const C64 = "000000 ffffff 813338 75cec8 8e3c97 56ac4d 2e2c9b edf171 8e5029 553800 c46c71 4a4a4a 7b7b7b a9ff9f 706deb b2b2b2";
+
+/* cols: [fewest, default, most] cells across. snap: "block" keeps 16px textures sharp,
+   "cell" uses whole-pixel cells, "text" is for letters. No snap = continuous. */
+const FX = [
+  { id: "none", name: "Original", cat: "Blocks", code: `vec3 fx(vec2 p){return S(p,1.);}` },
+  { id: "craft", name: "Block world", cat: "Blocks", snap: "block", cols: [20, 64, 120], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);k=clamp(k+(bayer(c)-.5)*.035,0.,1.);float b=floor(texture(blockLut,k).r*255.+.5);
+    vec3 t=textureLod(blocks,vec3(q,b),max(0.,log2(16./C.x))).rgb,a=textureLod(blocks,vec3(.5,.5,b),4.).rgb;
+    if(X>.5)return t; // a loaded pack is shown exactly as drawn
+    t*=clamp(mix(1.,(L(k)+.04)/(L(a)+.04),.4),.6,1.5);
+    vec2 e=step(1.-1.01/16.,q);return t*(1.-.16*max(e.x,e.y));}` },
+  { id: "painting", name: "Block painting", cat: "Blocks", snap: "cell", cols: [18, 40, 80], code: `vec3 fx(vec2 p){${CELL}
+    vec2 n=max(floor(R/C+.01),vec2(3));float r=h21(c+3.);
+    if(c.x<1.||c.y<1.||c.x>=n.x-1.||c.y>=n.y-1.)return mix(vec3(.21,.09,.02),vec3(.33,.16,.03),floor(r*4.)/3.);
+    vec3 k=K((c-.5)/(n-2.)*R);k=mix(k,k*k*(3.-2.*k),.6);k=mix(vec3(L(k)),k,1.15)*vec3(.96,.92,.84);
+    k=clamp(floor(k*9.+.5+(r-.5)*.5)/9.,0.,1.);k=k*.96+vec3(.035,.03,.03);
+    if(c.y<2.||c.x<2.)k*=.8;return k;}` },
+  { id: "build", name: "Block build", cat: "Blocks", snap: "block", cols: [16, 48, 90], code: `float hh(vec2 c){return floor(L(K((c+.5)*C))*7.);}
+    vec3 fx(vec2 p){${CELL}vec3 k=K(m);float b=floor(texture(blockLut,k).r*255.+.5),h=hh(c);
+    vec3 t=textureLod(blocks,vec3(q,b),max(0.,log2(16./C.x))).rgb,a=textureLod(blocks,vec3(.5,.5,b),4.).rgb;
+    if(X<.5)t*=clamp(mix(1.,(L(k)+.04)/(L(a)+.04),.35),.6,1.5);
+    float l=hh(c-vec2(1,0))-h,u=hh(c-vec2(0,1))-h,r=hh(c+vec2(1,0))-h,d=hh(c+vec2(0,1))-h;vec2 g=(floor(q*16.)+.5)/16.;
+    if(l>0.&&g.x<min(.6,l*.2))t*=.58;else if(u>0.&&g.y<min(.6,u*.2))t*=.66;
+    if(l<0.&&g.x<.1)t*=1.18;if(u<0.&&g.y<.1)t=t*1.18+.03;if(r<0.&&g.x>.9)t*=.6;if(d<0.&&g.y>.8)t*=.55;return t;}` },
+  { id: "bricks", name: "Toy bricks", cat: "Blocks", snap: "cell", cols: [18, 48, 90], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);k=floor(k*7.+.5)/7.*.94+.03;vec2 z=q-.5;float d=length(z),w=1.5/C.x;
+    float sh=smoothstep(.34+w,.3,length(z-vec2(.07,.09)));k*=1.-.35*sh;float st=smoothstep(.31+w,.31-w,d);
+    vec3 top=floor(K(m)*7.+.5)/7.*.94+.05;k=mix(k,top,st);float ring=smoothstep(.2,.3,d)*st;
+    k+=dot(z/max(d,.01),vec2(-.7,-.7))*ring*.3;vec2 e=min(q,1.-q);float ed=min(e.x,e.y);k*=mix(.68,1.,smoothstep(0.,.06+w,ed));return k;}` },
+  { id: "hex", name: "Honeycomb", cat: "Blocks", cols: [16, 46, 110], code: `vec3 fx(vec2 p){
+    vec2 s=vec2(1.,1.7320508),u=p/C.x;vec4 a=vec4(floor(u/s),floor((u-s*.5)/s));vec2 x=u-(a.xy+.5)*s,y=u-(a.zw+1.)*s;bool o=dot(x,x)<dot(y,y);
+    vec2 z=o?x:y,m=(u-z)*C.x;vec2 g=abs(z);float e=.5-max(dot(g,s*.5),g.x);vec3 k=K(m)*(.93+.14*h21(m));
+    k+=.12*smoothstep(.1,.02,e)*sign(-z.y-z.x*.4);return mix(vec3(.10,.09,.08),k,smoothstep(.015,.05+1./C.x,e));}` },
+  { id: "led", name: "LED wall", cat: "Blocks", snap: "cell", cols: [30, 80, 150], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);k*=k;float d=length(q-.5);return pow(k*1.9*smoothstep(.46,.3,d)+k*.25*smoothstep(.75,.2,d)+vec3(.012)*smoothstep(.45,.4,d),vec3(.6));}` },
+  { id: "stitch", name: "Cross stitch", cat: "Blocks", snap: "cell", cols: [24, 64, 110], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=floor(K(m)*8.+.5)/8.;float a=abs(q.x-q.y),b=abs(q.x+q.y-1.),w=1./C.x;float box=smoothstep(0.,.08,min(min(q.x,q.y),min(1.-q.x,1.-q.y)));
+    vec3 cl=vec3(.87,.84,.77)*(.9+.1*h21(floor(p/max(1.,C.x/6.))));float sA=smoothstep(.3+w,.3-w,a)*box,sB=smoothstep(.3+w,.3-w,b)*box;
+    float tw=.86+.2*sin((q.x+q.y)*24.),tv=.86+.2*sin((q.x-q.y)*24.);cl=mix(cl,cl*.7,smoothstep(.42,.3,min(a,b))*box);
+    vec3 r=mix(cl,k*tw*.86*(1.-a*.9),sA);return mix(r,k*tv*1.08*(1.-b*.8),sB);}` },
+  { id: "emoji", name: "Emoji", cat: "Blocks", snap: "cell", cols: [16, 40, 80], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);float b=floor(texture(emojiLut,k).r*255.+.5);vec4 t=textureLod(emoji,vec3(q,b),max(0.,log2(48./C.x)));return mix(k*.75,mix(t.rgb,t.rgb*(.4+k),.35),t.a);}` },
+
+  { id: "ascii", name: "Color letters", cat: "Letters", snap: "text", cols: [40, 110, 200], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);float i=glyph(p,.28+.72*pow(L(k),.8));return pow(k,vec3(.68))*1.08*mix(.36,1.,i);}` },
+  { id: "night", name: "Letters on black", cat: "Letters", snap: "text", cols: [40, 120, 200], code: `vec3 fx(vec2 p){${CELL}
+    vec3 k=K(m);return min(pow(k,vec3(.5))*1.15,1.)*glyph(p,.08+.92*pow(L(k),.8));}` },
+  { id: "neon", name: "Neon letters", cat: "Letters", snap: "text", cols: [40, 110, 200], code: ramp("4614be c814e6 ff2882 ffaa32 96fffa") + `vec3 fx(vec2 p){${CELL}
+    float l=L(K(m));return ramp(l)*mix(.16,1.,glyph(p,.1+.9*pow(l,.8)));}` },
+  { id: "term", name: "Terminal", cat: "Letters", snap: "text", cols: [40, 100, 180], code: `vec3 fx(vec2 p){${CELL}
+    float l=L(K(m)),i=glyph(p,.05+.95*l);vec3 k=mix(vec3(.1,.55,.2),vec3(.65,1.,.7),l)*i+vec3(.0,.05,.02)+vec3(0.,.12,.04)*l;
+    return k*(.88+.12*sin(p.y/C.y*18.85))*(.97+.03*sin(T*9.));}` },
+  { id: "rain", name: "Code rain", cat: "Letters", snap: "text", live: 1, cols: [30, 84, 140], code: `vec3 fx(vec2 p){${CELL}
+    float r=R.y/C.y,s=h21(vec2(c.x,7.)),l=L(K(m));float f=fract(T*(.12+.22*s)+s*9.-c.y/r*(.6+.5*s));float tr=1.-f;
+    float g=h21(c+floor(T*(2.+5.*h21(c)))*.37);float i=ink(p,64+int(g*32.));float v=pow(l,.85)*1.3*(.72+.5*tr*tr)+.04*tr;
+    vec3 k=mix(vec3(.05,.75,.25),vec3(.75,1.,.8),smoothstep(.6,1.1,v))*v;if(f<.02)k=vec3(.85,1.,.9)*(.35+l);return k*i*1.3+vec3(.02,.42,.15)*l*l;}` },
+  { id: "type", name: "Typewriter", cat: "Letters", snap: "text", cols: [40, 110, 200], code: `vec3 fx(vec2 p){${CELL}
+    float l=L(K(m)),i=glyph(p,1.-l)*(.75+.25*h21(c));vec3 pa=vec3(.93,.90,.82)*(.96+.05*vn(p/R.x*90.));return mix(pa,vec3(.13,.12,.17),i);}` },
+
+  { id: "pocket", name: "Pocket green", cat: "Retro", snap: "cell", cols: [60, 130, 220], code: pick("0f380f 306230 8bac0f 9bbc0f") + `vec3 fx(vec2 p){${CELL}
+    float l=clamp(L(K(m))+(bayer(c)-.5)*.28,0.,1.);vec3 k=l<.27?vec3(.06,.22,.06):l<.52?vec3(.19,.38,.19):l<.76?vec3(.54,.67,.06):vec3(.68,.80,.18);
+    vec2 e=step(1.-1.01/C.x,q);return k*(1.-.12*max(e.x,e.y));}` },
+  { id: "bit8", name: "8-bit console", cat: "Retro", snap: "cell", cols: [50, 120, 220], code: pick(NES) + `vec3 fx(vec2 p){${CELL}return pick(K(m)+(bayer(c)-.5)*.16);}` },
+  { id: "bit16", name: "16-bit console", cat: "Retro", snap: "cell", cols: [60, 150, 260], code: `vec3 fx(vec2 p){${CELL}vec3 k=K(m);k=mix(vec3(L(k)),k,1.25);
+    return clamp(floor(k*7.+bayer(c))/7.,0.,1.);}` },
+  { id: "c64", name: "Home computer", cat: "Retro", snap: "cell", cols: [50, 130, 220], code: pick(C64) + `vec3 fx(vec2 p){${CELL}return pick(K(m)*1.05+(bayer(c)-.5)*.24);}` },
+  { id: "cga", name: "Office PC", cat: "Retro", snap: "cell", cols: [50, 130, 220], code: pick("000000 55ffff ff55ff ffffff") + `vec3 fx(vec2 p){${CELL}vec3 k=K(m);k=mix(vec3(L(k)),k,.8)*1.15;return pick(k+(bayer(c)-.5)*.5);}` },
+  { id: "mac", name: "1-bit screen", cat: "Retro", snap: "cell", cols: [80, 180, 300], code: `vec3 fx(vec2 p){${CELL}return mix(vec3(.10,.11,.12),vec3(.93,.94,.90),step(bayer(c),L(K(m))*1.02));}` },
+  { id: "vhs", name: "Camcorder tape", cat: "Retro", live: 1, cols: [120, 240, 400], code: `vec3 fx(vec2 p){float u=R.x/400.,y=floor(p.y/C.x);
+    p.x+=(vn(vec2(y*.09,T*2.))-.5)*5.*u+(h21(vec2(y,floor(T*24.)))-.5)*1.2*u;float b=fract(p.y/R.y*.9-T*.11),tr=smoothstep(.0,.03,b)*smoothstep(.10,.06,b);
+    p.x+=tr*(h21(vec2(y,floor(T*30.)))-.3)*34.*u;vec3 k=vec3(S(p+vec2(4.*u,0),5.*u).r,S(p,2.*u).g,S(p-vec2(4.*u,0),5.*u).b);
+    float l=L(S(p,1.6*u));l+=(l-L(S(p-vec2(3.*u,0),3.*u)))*.5;k=mix(k,k-L(k)+l,.75);k=mix(vec3(L(k)),k,1.12)*vec3(1.04,.98,1.04)*.92+.05;
+    k+=(h21(vec2(floor(p.x/u),y)+fract(T)*91.)-.5)*(.10+tr*.7);if(p.y>R.y-7.*u)k=mix(k,vec3(h21(vec2(floor(p.x/u/6.),y+T))),.6);return k*(.9+.1*sin(p.y/C.x*6.283));}` },
+  { id: "crt", name: "Old TV", cat: "Retro", live: 1, cols: [60, 130, 220], code: `vec3 fx(vec2 p){vec2 v=p/R*2.-1.;v*=1.+vec2(.05,.06)*v.yx*v.yx+.015;vec2 a=abs(v);vec2 s=(v*.5+.5)*R;
+    vec2 c=floor(s/C.x),q=fract(s/C.x);vec3 k=S(vec2(s.x,(c.y+.5)*C.x),C.x*.6);k=k*k*1.1;float l=L(k);
+    float sc=exp(-pow((q.y-.5)*(3.6-1.7*l),2.));float w=q.x*3.;vec3 mk=vec3(smoothstep(1.4,.2,abs(w-.5)),smoothstep(1.4,.2,abs(w-1.5)),smoothstep(1.4,.2,abs(w-2.5)));
+    k=k*sc*(.55+1.25*mk)+S(s,C.x*5.)*S(s,C.x*5.)*.18;k*=1.+.05*sin(s.y/R.y*5.-T*5.);k*=1.-.35*dot(v*v,v*v)*.5;
+    k=pow(max(k,0.),vec3(.5));return k*smoothstep(1.,.985,max(a.x,a.y));}` },
+  { id: "glitch", name: "Glitch", cat: "Retro", live: 1, cols: [10, 24, 60], code: `vec3 fx(vec2 p){float u=R.x/400.,t=floor(T*7.),y=floor(p.y/C.x),z=floor(p.y/(C.x*3.7));
+    float on=step(.76,h21(vec2(z,t))),j=(h21(vec2(y,t+3.))-.5)*on;p.x+=j*70.*u;float d=(3.+on*9.)*u;
+    vec3 k=vec3(S(p+vec2(d,0),1.).r,S(p,1.).g,S(p-vec2(d,0),1.).b);vec2 bl=floor(p/vec2(C.x*3.,C.x));float r=h21(bl+t*1.7);
+    if(r>.975)k=k.brg;else if(r>.955)k=1.-k;else if(r>.93)k=S((bl+.5)*vec2(C.x*3.,C.x),C.x);return k*(.94+.06*step(.5,fract(p.y/(3.*u))));}` },
+  { id: "synth", name: "Synthwave", cat: "Retro", cols: [60, 130, 260], code: ramp("0d0630 3b1382 b0208f ff4f7b ffb35c fff3c4") + `vec3 fx(vec2 p){float u=R.x/400.;vec3 s=S(p,1.);float l=L(s);
+    vec3 k=ramp(l*1.02);float e=E(p,1.4*u);k+=vec3(.1,.75,.95)*smoothstep(.35,1.1,e)*.75;k+=ramp(L(S(p,26.*u)))*.14;return k*(.84+.16*step(.35,fract(p.y/C.x)));}` },
+  { id: "seventies", name: "Faded print", cat: "Retro", code: `vec3 fx(vec2 p){float u=R.x/400.;vec2 v=p/R;vec3 k=S(p,1.);k=mix(k,S(p,10.*u),.22);k=mix(vec3(L(k)),k,.82);
+    k=vec3(.10,.07,.09)+k*vec3(.93,.83,.68);k=mix(k,k*k*(3.-2.*k),.35);float lk=smoothstep(.75,0.,length((v-vec2(1.02,.12))*vec2(1.,.8)));k+=vec3(.75,.28,.06)*lk*.6;
+    k+=(vn(p/u*1.6)-.5)*.07;return k*(1.-.45*pow(length(v-.5)*1.25,3.));}` },
+  { id: "film", name: "Silent film", cat: "Retro", live: 1, code: `vec3 fx(vec2 p){float u=R.x/400.,t=floor(T*16.);vec2 v=p/R;p.y+=(h21(vec2(t,1.))-.5)*3.*u;float l=L(S(p,1.4*u));l=smoothstep(.04,.95,l);
+    l*=.9+.14*h21(vec2(t,2.));l+=(h21(floor(p/u/1.3)+t*3.1)-.5)*.16;for(int i=0;i<3;i++){float f=float(i),x=h21(vec2(floor(t/9.),f+5.));l+=.35*smoothstep(1.*u,0.,abs(p.x-x*R.x-sin(t+f)*u))*step(.45,h21(vec2(t,f)));
+    vec2 d=vec2(h21(vec2(t,f+11.)),h21(vec2(t,f+19.)))*R;l-=.7*smoothstep(3.5*u,1.5*u,length(p-d)+2.*u*vn(p/u*.5))*step(.5,h21(vec2(t,f+31.)));}
+    l*=1.-.9*pow(length(v-.5)*1.25,3.);return l*vec3(1.05,.93,.72);}` },
+  { id: "thermal", name: "Heat camera", cat: "Retro", cols: [40, 110, 260], snap: "cell", code: ramp("050318 27107a 8b1a8f e2453a fb9a1b fbe94f ffffff") + `vec3 fx(vec2 p){${CELL}return ramp(L(S(m,C.x*1.6)));}` },
+  { id: "nv", name: "Night vision", cat: "Retro", live: 1, code: `vec3 fx(vec2 p){float u=R.x/400.;vec2 v=(p-R*.5)/min(R.x,R.y);float l=pow(L(S(p,1.5*u)),.75)*1.1+L(S(p,14.*u))*.2;
+    l+=(h21(floor(p/u/1.2)+fract(T)*77.)-.5)*.28;l*=.88+.12*sin(p.y/u*2.1);l*=smoothstep(.95,.3,length(v*vec2(1.,.85)));return vec3(.12,1.,.32)*l+vec3(.4)*pow(max(l,0.),5.);}` },
+
+  { id: "comic", name: "Comic", cat: "Print", cols: [40, 90, 170], code: `vec3 fx(vec2 p){float u=R.x/400.;vec3 k=S(p,2.5*u);k=mix(vec3(L(k)),k,1.5);float l=L(k);vec3 b=clamp(floor(k*4.+.6)/4.,0.,1.);
+    b=mix(b,vec3(1.,.97,.88),.12);float d=dots(p,C.x,.6,(1.-l)*.75);k=mix(b*1.12,b*.62,d*step(l,.8));float e=smoothstep(.38,.62,E(p,1.5*u));return mix(k,vec3(.05,.04,.08),max(e,step(l,.13)));}` },
+  { id: "news", name: "Newspaper", cat: "Print", cols: [50, 110, 220], code: `vec3 fx(vec2 p){float l=L(K(p));float d=dots(p,C.x,.785,pow(1.-l,1.15)*1.05);
+    vec3 pa=vec3(.90,.88,.82)*(.95+.07*vn(p/R.x*140.));return mix(pa,vec3(.13,.13,.14),d*(.88+.12*vn(p/R.x*500.)));}` },
+  { id: "riso", name: "Two-ink poster", cat: "Print", cols: [50, 110, 220], code: `vec3 fx(vec2 p){float u=R.x/400.;vec3 a=S(p,C.x*.6),b=S(p+vec2(2.5,-2.)*u,C.x*.6);float l=L(b);
+    float pk=dots(p,C.x,.26,pow(1.-(a.g*.75+a.b*.25),1.1)*1.05),bl=dots(p+vec2(2.5,-2.)*u,C.x,1.31,pow(1.-(b.r*.7+l*.3),1.5)*1.05);
+    float g=.86+.14*vn(p/u*1.4);return vec3(.97,.95,.90)*mix(vec3(1),vec3(1.,.36,.44),pk*g)*mix(vec3(1),vec3(.10,.36,.66),bl*g);}` },
+  { id: "pop", name: "Pop art", cat: "Print", cols: [60, 120, 220], code: `vec3 fx(vec2 p){float u=R.x/400.;vec2 h=floor(p/R*2.);vec2 z=fract(p/R*2.)*R;float l=L(S(z,3.5*u)),n=h.x+2.*h.y;
+    vec3 a,b,c;if(n<.5){a=vec3(.13,.10,.35);b=vec3(.94,.24,.42);c=vec3(1.,.86,.25);}else if(n<1.5){a=vec3(.42,.07,.22);b=vec3(.10,.66,.68);c=vec3(1.,.80,.78);}
+    else if(n<2.5){a=vec3(.03,.27,.28);b=vec3(1.,.55,.15);c=vec3(.70,.92,.95);}else{a=vec3(.12,.12,.14);b=vec3(.42,.72,.25);c=vec3(1.,.55,.75);}
+    vec3 k=l<.3?a:l<.6?mix(b,a,dots(p,C.x,.785,(.6-l)*1.7)):mix(c,b,dots(p,C.x,.785,(.85-l)*1.5));vec2 e=abs(fract(p/R*2.)-.5);return mix(k,vec3(1),step(.492,max(e.x,e.y)));}` },
+  { id: "sketch", name: "Pencil", cat: "Print", cols: [60, 120, 220], code: `vec3 fx(vec2 p){float u=R.x/400.;vec2 w=p+(vec2(vn(p/u*.12),vn(p/u*.12+9.))-.5)*2.5*u;float l=L(S(w,2.*u)),e=smoothstep(.12,.75,E(w,1.2*u));float g=vn(p/u*1.7);
+    float a=0.;vec2 r=rot(.8)*w/C.x,s=rot(-.6)*w/C.x;a+=smoothstep(.62,.25,l)*smoothstep(.35,.05,abs(fract(r.x)-.5));a+=smoothstep(.36,.08,l)*smoothstep(.35,.05,abs(fract(s.x)-.5));
+    a=a*.55+e*.95+smoothstep(.9,.2,l)*.16;return mix(vec3(.95,.94,.91),vec3(.20,.20,.23),clamp(a*(.6+.7*g),0.,1.));}` },
+  { id: "engrave", name: "Banknote", cat: "Print", cols: [50, 100, 180], code: `vec3 fx(vec2 p){float l=L(K(p));vec2 q=rot(.35)*p/C.x;q.y+=.55*sin(q.x*.32)+l*1.1;
+    float d=abs(fract(q.y)-.5)*2.,w=2.4/C.x,t=pow(1.-l,.9);float a=smoothstep(t+w,t-w,d);vec2 s=rot(-.9)*p/C.x;float d2=abs(fract(s.y)-.5)*2.,t2=(.42-l)*1.8;a=max(a,smoothstep(t2+w,t2-w,d2)*step(0.01,t2));
+    return mix(vec3(.88,.91,.83),vec3(.08,.25,.20),a);}` },
+  { id: "blueprint", name: "Blueprint", cat: "Print", cols: [10, 20, 40], code: `vec3 fx(vec2 p){float u=R.x/400.;float e=smoothstep(.14,.6,E(p,1.1*u));float l=L(S(p,3.*u));vec3 k=vec3(.07,.24,.50)*(.85+.35*l);
+    vec2 g=abs(fract(p/C.x)-.5),h=abs(fract(p/C.x*4.)-.5);float w=u/C.x;k+=.10*step(.5-w*.6,max(g.x,g.y))+.035*step(.5-w*2.,max(h.x,h.y));
+    float hat=smoothstep(.3,.1,l)*smoothstep(.3,.1,abs(fract((p.x+p.y)/u/6.)-.5));return mix(k,vec3(.90,.96,1.),clamp(e+hat*.22,0.,1.)*(.8+.2*vn(p/u)));}` },
+  { id: "oil", name: "Oil paint", cat: "Print", cols: [70, 130, 260], code: `vec3 fx(vec2 p){float s=C.x*.9;vec3 best=vec3(0);float mv=9.;for(int j=0;j<4;j++){vec2 d=vec2(j%2==0?-1.:1.,j<2?-1.:1.);vec3 a=vec3(0),b=vec3(0);
+    for(int y=0;y<3;y++)for(int x=0;x<3;x++){vec3 c=S(p+d*vec2(x,y)*s,s);a+=c;b+=c*c;}a/=9.;b=b/9.-a*a;float v=b.r+b.g+b.b;if(v<mv){mv=v;best=a;}}
+    vec3 k=mix(vec3(L(best)),best,1.3);float t=vn(rot(L(best)*5.)*p/s*vec2(.5,2.6));return k*(.90+.2*t);}` },
+];
+const CATS = ["Blocks", "Letters", "Retro", "Print"];
+
+/* ---------- original 16x16 block textures, drawn in code ---------- */
+function makeBlocks() {
+  const list = [], n = 16;
+  let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const add = (base, fn) => { seed = list.length * 7919 + 11; const d = new Uint8ClampedArray(n * n * 4), st = {};
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = fn(x, y, st), c = Array.isArray(r) ? r : base.map(v => v * r);
+      for (let i = 0; i < 3; i++) d[(y * n + x) * 4 + i] = c[i]; d[(y * n + x) * 4 + 3] = 255; } list.push(d); };
+  const grain = a => () => 1 + (rnd() - .5) * a;
+  const plank = (x, y) => { const row = y >> 2, j = (row * 7 + 3) % 16; return y % 4 === 3 ? .72 : x === j ? .78 : 1.04 + (rnd() - .5) * .13 + ((y % 4) === 1 && (x + row * 5) % 7 < 4 ? -.07 : 0); };
+  const mortar = m => (x, y) => { const row = y >> 2; return y % 4 === 3 || (x + (row % 2 ? 4 : 0)) % 8 === 7 ? m : 1 + (rnd() - .5) * .16; };
+  const metal = (x, y) => (x === 0 || y === 0 ? 1.12 : x === 15 || y === 15 ? .76 : x === 1 || y === 1 ? .9 : (x + y) % 11 < 2 ? 1.12 : 1) + (rnd() - .5) * .03;
+  const wool = (x, y) => .98 + ((x + (y >> 1)) % 4 === 0 ? -.06 : 0) + ((y % 4) === 2 ? .04 : 0) + (rnd() - .5) * .07;
+  const cobble = (x, y, s) => { s.p ??= Array.from({ length: 9 }, (_, i) => [(i % 3) * 5.4 + 1 + rnd() * 3.5, (i / 3 | 0) * 5.4 + 1 + rnd() * 3.5, .85 + rnd() * .35]);
+    const e = s.p.map(q => { let a = Math.abs(q[0] - x), b = Math.abs(q[1] - y); a = Math.min(a, 16 - a); b = Math.min(b, 16 - b); return [Math.hypot(a, b), q[2]]; }).sort((a, b) => a[0] - b[0]);
+    return e[1][0] - e[0][0] < .9 ? .62 : e[0][1] + (rnd() - .5) * .1; };
+  const leaf = (x, y) => { const r = rnd(); return r < .2 ? .55 : r > .8 ? 1.3 : 1; };
+  const bark = (x, y, s) => { s.c ??= Array.from({ length: 16 }, () => .78 + rnd() * .4); return s.c[x] + (rnd() - .5) * .14; };
+  const ore = c => (x, y, s) => { s.p ??= Array.from({ length: 5 }, (_, i) => [2 + ((i * 7) % 12), 2 + i * 2.8]); const h = s.p.some(q => Math.abs(q[0] - x) + Math.abs(q[1] - y) < 2.2);
+    return h ? c.map(v => v * (.8 + rnd() * .4)) : [126, 126, 126].map(v => v * (.92 + rnd() * .16)); };
+  // ground and stone
+  add([112, 160, 66], grain(.28)); add([134, 96, 67], grain(.34));
+  add(0, (x, y) => (y < 3 + ((x * 5 + 3) % 3) ? [106, 152, 60] : [134, 96, 67]).map(v => v * (.86 + rnd() * .28)));
+  for (const [c, a] of [[[126, 126, 126], .14], [[219, 207, 163], .1], [[132, 127, 126], .4], [[160, 166, 179], .06], [[249, 254, 254], .04], [[188, 189, 189], .16], [[84, 84, 90], .22], [[150, 103, 86], .22], [[80, 58, 42], .3], [[190, 102, 33], .12], [[221, 223, 226], .05]]) add(c, grain(a));
+  add([130, 130, 130], cobble); add([84, 86, 92], cobble); add([110, 122, 88], cobble);
+  // wood
+  for (const c of [[164, 132, 80], [194, 176, 122], [116, 86, 50], [68, 44, 22], [170, 92, 52], [160, 115, 82], [122, 56, 52], [228, 180, 172], [216, 186, 88]]) add(c, plank);
+  for (const c of [[108, 86, 52], [212, 212, 206], [60, 46, 28], [150, 116, 76]]) add(c, bark);
+  // leaves, bricks, minerals
+  for (const c of [[62, 104, 34], [44, 74, 40], [92, 132, 52], [226, 160, 188]]) add(c, leaf);
+  add([152, 98, 82], mortar(1.15)); add([48, 24, 28], mortar(.6)); add([124, 124, 124], mortar(.72)); add([230, 226, 214], mortar(.86)); add([100, 158, 150], mortar(.8));
+  for (const c of [[246, 208, 62], [222, 222, 222], [100, 220, 214], [44, 200, 90], [34, 68, 140], [172, 26, 10], [18, 18, 20], [188, 106, 80], [68, 62, 68]]) add(c, metal);
+  add([18, 12, 28], (x, y) => rnd() > .88 ? 3 : 1); add([146, 184, 250], (x, y) => (x * 3 + y * 5) % 17 < 2 ? 1.12 : 1);
+  add([56, 92, 214], (x, y) => 1 + .18 * Math.sin((y + Math.sin(x * .8)) * 1.6)); add([214, 98, 22], (x, y) => 1 + .35 * Math.sin(x * .7 + Math.sin(y * .6) * 2));
+  add([200, 120, 24], (x) => x % 4 === 0 ? .8 : 1.05); add([170, 142, 14], (x, y) => y === 4 || y === 11 ? [150, 60, 20] : .85 + ((x * 3) % 4) * .1); add([116, 150, 32], x => x % 5 < 2 ? .8 : 1.12);
+  add(0, ore([40, 40, 42])); add(0, ore([240, 200, 70])); add(0, ore([90, 220, 220])); add(0, ore([200, 40, 30]));
+  add(0, (x, y) => y % 8 === 7 || y === 0 ? [158, 126, 76] : [[150, 50, 40], [50, 90, 60], [60, 70, 130], [170, 140, 70], [90, 60, 100]][(x * 3 + (y >> 3) * 2 >> 2) % 5].map(v => v * (x % 3 === 2 ? .6 : 1)));
+  // 16 cloth colours, smooth concrete in the same family, and baked clay (good for skin)
+  const dyes = [[234, 236, 237], [241, 118, 20], [189, 69, 180], [58, 175, 217], [249, 198, 40], [112, 185, 26], [238, 141, 172], [63, 68, 72], [142, 142, 135], [21, 138, 145], [122, 42, 173], [53, 57, 157], [114, 72, 41], [85, 110, 28], [161, 39, 35], [21, 21, 26]];
+  dyes.forEach(c => add(c, wool)); [2, 4, 6, 9, 10, 11, 14, 5].forEach(i => add(dyes[i].map(v => v * .82), grain(.04)));
+  for (const c of [[210, 178, 161], [162, 84, 38], [150, 88, 109], [113, 109, 138], [186, 133, 35], [104, 118, 53], [162, 78, 79], [58, 42, 36], [135, 107, 98], [87, 91, 91], [118, 70, 86], [74, 60, 91], [77, 51, 36], [76, 83, 42], [143, 61, 47], [37, 23, 16], [152, 94, 68], [226, 196, 172], [200, 150, 118], [178, 122, 92], [236, 214, 196], [214, 44, 92], [176, 28, 66], [232, 92, 132], [124, 22, 48], [246, 196, 214], [214, 170, 192], [92, 66, 52], [44, 36, 34]]) add(c, grain(.07));
+  return list;
+}
+const EMOJI = [..."😀😎🥰😡🤖👽👻💀🎃🐸🐷🐻🐼🦊🐯🐨🐔🐧🐳🐙🦋🐞🌹🌸🌻🍀🌲🌵🍁🍎🍊🍋🍉🍇🍓🍑🥑🥕🌽🍞🍩🍪🍫🧀🔥💧⭐🌙🌍🌈🧊💜💙💚💛🧡🖤🤍🤎💗🎱⚽🏀🎾💎👑🎩👖👗🧱📦📷📺💿🪵🗿🌑🌕🧿"];
+const RAMP = " .`':,-~;=+*!?icvxzoesajnkLTYFCJUXZO0Q&8%#$MWB@";
+const KANA = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾊﾋﾎﾏﾐ012";
+
+/* closest tile to a colour; a[3] is how busy the tile is, so plain ones win close calls */
+function nearestTile(list, R, G, B) { let e = 1e9, best = 0; for (let k = 0; k < list.length; k++) { const a = list[k], m = (R + a[0]) / 512, x = (2 + m) * (R - a[0]) ** 2 + 4 * (G - a[1]) ** 2 + (3 - m) * (B - a[2]) ** 2 + (a[3] || 0); if (x < e) { e = x; best = k; } } return best; }
+
+class Engine {
+  constructor(canvas) {
+    this.cv = canvas; this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    if (!this.gl) throw Error("webgl2"); this.init();
+    canvas.addEventListener("webglcontextlost", e => e.preventDefault());
+    canvas.addEventListener("webglcontextrestored", () => this.init());
+  }
+  init() {
+    const gl = this.gl; this.progs = {}; this.pr = null; this.bufs = {}; this.atlases = new Map(); this.blocks = this.blockLut = null;
+    gl.bindVertexArray(gl.createVertexArray()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.vs = this.shader(gl.VERTEX_SHADER, `#version 300 es
+void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`);
+    // crops, mirrors and grades the picture before any effect sees it
+    this.prep = this.link(`#version 300 es
+precision highp float;uniform sampler2D src;uniform vec2 R;uniform vec4 crop,a2,a3;uniform vec2 lev;uniform vec3 adj;uniform float T;out vec4 o;
+float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+void main(){vec2 v=gl_FragCoord.xy/R,u=crop.xy+v*crop.zw;vec3 c=texture(src,u).rgb;
+if(a3.x>0.){vec2 e=max(abs(crop.zw)/R,1./vec2(textureSize(src,0)))*1.2;c+=(c-.25*(texture(src,u+vec2(e.x,0)).rgb+texture(src,u-vec2(e.x,0)).rgb+texture(src,u+vec2(0,e.y)).rgb+texture(src,u-vec2(0,e.y)).rgb))*a3.x*2.2;}
+c=(c-lev.x)/(lev.y-lev.x);c=(c-.5)*adj.y+.5;c=pow(clamp(c,0.,1.),vec3(adj.x));
+float l=dot(c,vec3(.299,.587,.114));c+=a2.z*.55*smoothstep(.35,1.,l)*c+a2.w*.42*pow(1.-l,3.)*smoothstep(-.02,.25,l+.1);
+c*=vec3(1.+.26*a2.x+.10*a2.y,1.-.14*a2.y,1.-.30*a2.x+.10*a2.y);l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,adj.z);
+c=mix(c,c*.72+.17,a3.y);c+=(h(floor(gl_FragCoord.xy/max(1.,R.x/520.))+fract(T)*63.)-.5)*.34*a3.z;c*=1.-a3.w*1.3*smoothstep(.25,.85,length(v-.5));o=vec4(clamp(c,0.,1.),1);}`);
+    this.srcTex = this.tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
+    this.packBlocks(this.tiles || makeBlocks()); this.packEmoji();
+  }
+  shader(type, s) { const gl = this.gl, o = gl.createShader(type); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(o)); return o; }
+  link(fs) { const gl = this.gl, p = gl.createProgram(); gl.attachShader(p, this.vs); gl.attachShader(p, this.shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+    gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i)); return { p, u }; }
+  prog(fx) { return this.progs[fx.code] ??= this.link(GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;outc=vec4(clamp(fx(p),0.,1.),1);}"); }
+  tex(t, min, mag) { const gl = this.gl, x = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(t, x);
+    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mag);
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) if (t !== gl.TEXTURE_2D || w !== gl.TEXTURE_WRAP_R) gl.texParameteri(t, w, gl.CLAMP_TO_EDGE); return x; }
+  // colour cube: for any colour, which tile is the closest match
+  lut(avgs) { const gl = this.gl, N = 32, d = new Uint8Array(N ** 3);
+    for (let b = 0, i = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++, i++) { d[i] = nearestTile(avgs, (r + .5) * 8, (g + .5) * 8, (b + .5) * 8); }
+    const t = this.tex(gl.TEXTURE_3D, gl.NEAREST, gl.NEAREST); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, N, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, d); return t; }
+  useTiles(list) { this.tiles = list; this.packBlocks(list || makeBlocks()); }
+  packBlocks(list) { const gl = this.gl; if (this.blocks) { gl.deleteTexture(this.blocks); gl.deleteTexture(this.blockLut); } const all = new Uint8Array(list.length * 1024); list.forEach((d, i) => all.set(d, i * 1024));
+    this.blocks = this.tex(gl.TEXTURE_2D_ARRAY, gl.NEAREST_MIPMAP_NEAREST, gl.NEAREST);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 16, 16, list.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, all); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    this.blockLut = this.lut(list.map(tileStats)); }
+  packEmoji() { const gl = this.gl, s = 48, n = EMOJI.length, c = document.createElement("canvas"); c.width = c.height = s; const x = c.getContext("2d", { willReadFrequently: true });
+    x.font = `${s * .8}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "#888";
+    const all = new Uint8Array(n * s * s * 4), av = EMOJI.map((e, k) => { x.clearRect(0, 0, s, s); x.fillText(e, s / 2, s * .54); const d = x.getImageData(0, 0, s, s).data; all.set(d, k * s * s * 4);
+      let a = 1, r = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { a += d[i + 3]; for (let j = 0; j < 3; j++) r[j] += d[i + j] * d[i + 3]; } return r.map(v => v / a); });
+    this.emoji = this.tex(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_NEAREST, gl.LINEAR);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, s, s, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, all); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); this.emojiLut = this.lut(av); }
+  // letters drawn at the exact size used, so they stay sharp: 64 by darkness, then 32 kana
+  atlas(cw, ch) { const key = cw + "x" + ch, hit = this.atlases.get(key); if (hit) return hit; const gl = this.gl;
+    const c = document.createElement("canvas"); c.width = cw * 16; c.height = ch * 6; const x = c.getContext("2d", { willReadFrequently: true });
+    x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; const font = `bold ${cw / .56}px Consolas,Menlo,"Roboto Mono","DejaVu Sans Mono",monospace`; x.font = font;
+    const put = (s, i) => { const X = (i % 16) * cw, Y = (i / 16 | 0) * ch; x.save(); x.beginPath(); x.rect(X, Y, cw, ch); x.clip(); x.fillText(s, X + cw / 2, Y + ch / 2, cw * 1.1); x.restore(); };
+    const inks = [...RAMP].map(s => { x.clearRect(0, 0, cw, ch); put(s, 0); const d = x.getImageData(0, 0, cw, ch).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i]; return [s, n]; });
+    const max = Math.max(...inks.map(i => i[1])); x.clearRect(0, 0, c.width, c.height);
+    for (let g = 0; g < 64; g++) put(inks.reduce((a, b) => Math.abs(b[1] / max - g / 63) < Math.abs(a[1] / max - g / 63) ? b : a)[0], g);
+    x.font = `bold ${cw * 1.25}px "MS Gothic","Hiragino Sans","Noto Sans CJK JP",monospace`; [...KANA].forEach((s, i) => put(s, 64 + i));
+    const d = x.getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+    const t = this.tex(gl.TEXTURE_2D, gl.NEAREST, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, c.width, c.height, 0, gl.RED, gl.UNSIGNED_BYTE, a);
+    if (this.atlases.size > 10) { const [k, o] = this.atlases.entries().next().value; gl.deleteTexture(o); this.atlases.delete(k); }
+    this.atlases.set(key, t); return t; }
+  /* picks a cell size, and an output size that fits whole cells (unless fixed) */
+  layout(fx, aspect, long, cols, fixed) {
+    let W = fixed ? fixed[0] : aspect >= 1 ? long : long * aspect, H = fixed ? fixed[1] : W / aspect, c = W / (cols || 100), ch = c;
+    if (fx.snap === "block") c = ch = c >= 12 ? 16 * Math.round(c / 16) : 8;
+    else if (fx.snap === "cell") c = ch = Math.max(2, Math.round(c));
+    else if (fx.snap === "text") { c = Math.max(6, Math.round(c)); ch = Math.round(c * 1.64); }
+    if (!fixed) { if (fx.snap) { W = cols * c; H = Math.max(1, Math.round(W / aspect / ch)) * ch; } W = Math.round(W); H = Math.round(H); W += W % 2; H += H % 2; }
+    return { W, H, c, ch };
+  }
+  /* 48x48 sample of the uploaded picture. Without sync it returns the previous sample, so drawing never waits. */
+  probe(x, y, w, h, sync) { const gl = this.gl, q = this.pr ??= { f: gl.createFramebuffer(), b: gl.createBuffer(), d: new Uint8Array(9216), s: null, ok: false }; let got = null;
+    if (q.s) { if (gl.getSyncParameter(q.s, gl.SYNC_STATUS) === gl.SIGNALED) { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, q.d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteSync(q.s); q.s = null; got = q.d; } else if (!sync) return null; }
+    const to = this.buffer("pr", 48, 48, false); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q.f); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.srcTex, 0); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.f);
+    gl.blitFramebuffer(x, y, x + w, y + h, 0, 0, 48, 48, gl.COLOR_BUFFER_BIT, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, to.f);
+    if (sync) { gl.readPixels(0, 0, 48, 48, gl.RGBA, gl.UNSIGNED_BYTE, q.d); return q.d; }
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); if (!q.ok) { gl.bufferData(gl.PIXEL_PACK_BUFFER, 9216, gl.STREAM_READ); q.ok = true; } gl.readPixels(0, 0, 48, 48, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); q.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return got; }
+  upload(source) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); }
+  buffer(name, W, H, mip) { const gl = this.gl; let b = this.bufs[name]; if (b && b.W === W && b.H === H) return b;
+    if (b) { gl.deleteTexture(b.t); gl.deleteFramebuffer(b.f); }
+    const t = this.tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, gl.RGBA8, W, H);
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return this.bufs[name] = { t, f, W, H }; }
+  /* o: {fx,cols,long,fixed,crop:[x,y,w,h],aspect,lev,adj,time,thumb} ; call upload() first */
+  render(o) {
+    const gl = this.gl; if (gl.isContextLost()) return null;
+    const { W, H, c, ch } = this.layout(o.fx, o.aspect, o.long, o.cols, o.fixed), P = this.prog(o.fx);
+    const letters = o.fx.snap === "text" ? this.atlas(c, ch) : null, raw = this.buffer(o.thumb ? "ts" : "ms", W, H, true), src = o.look ? this.buffer(o.thumb ? "tl" : "ml", W, H, true) : raw;
+    gl.viewport(0, 0, W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, raw.f); gl.useProgram(this.prep.p); let u = this.prep.u;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.srcTex); gl.uniform2f(u.R, W, H); gl.uniform4f(u.crop, ...o.crop); gl.uniform2f(u.lev, ...o.lev); gl.uniform3f(u.adj, ...o.adj); gl.uniform4f(u.a2, ...o.a2); gl.uniform4f(u.a3, ...o.a3); gl.uniform1f(u.T, o.time % 1000); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.generateMipmap(gl.TEXTURE_2D);
+    const now = new Date(), run = (P, c, ch, flip, fx) => { gl.useProgram(P.p); const u = P.u; if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p)); gl.uniform2f(u.R, W, H); gl.uniform2f(u.C, c, ch); gl.uniform3f(u.D, now.getDate(), now.getMonth() + 1, now.getFullYear() % 100); gl.uniform1f(u.T, o.time % 1000); gl.uniform1f(u.F, flip); if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    if (o.look) { const lp = this.prog(o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, raw.t); gl.bindFramebuffer(gl.FRAMEBUFFER, src.f); run(lp, W / 100, W / 100, 0, o.look); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D); }
+    [[gl.TEXTURE_2D, letters], [gl.TEXTURE_2D_ARRAY, this.blocks], [gl.TEXTURE_2D_ARRAY, this.emoji], [gl.TEXTURE_3D, this.blockLut], [gl.TEXTURE_3D, this.emojiLut]].forEach(([t, x], i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(t, x); });
+    const dst = o.thumb ? this.buffer("to", W, H, false) : null; gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
+    if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
+    gl.viewport(0, 0, W, H); run(P, c, ch, dst ? 0 : 1, o.fx);
+    if (dst) { const d = new Uint8ClampedArray(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d); return new ImageData(d, W, H); }
+  }
+}

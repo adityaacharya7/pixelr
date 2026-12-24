@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pixelr</title>
+<meta name="description" content="A camera full of digicams, films and old photo styles. Snap a pix, pick a look, share it.">
+<meta name="theme-color" content="#23292c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pixelr">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="pixelr-192.png"><link rel="apple-touch-icon" href="pixelr-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="camera" data-mode="photo">
+<main id="stage" aria-label="Preview">
+  <canvas id="view"></canvas>
+  <svg id="grid" aria-hidden="true"></svg>
+  <div id="top">
+    <button class="slot" id="back" data-i="close" aria-label="Back to camera"></button><h1 id="brand" aria-label="Pixelr"><img src="pixelr-192.png" alt=""><span>Pixelr</span></h1><i></i>
+    <button class="slot" id="torch" data-i="torch" aria-label="Flashlight" aria-pressed="false" hidden></button>
+    <button class="slot" id="timer" data-i="timer" aria-label="3 second timer" aria-pressed="false"></button>
+    <button class="slot" id="sound" data-i="mute" aria-label="Sound" aria-pressed="false"></button>
+    <button class="slot text" id="aspect" aria-label="Shape: original">Full</button>
+    <button class="slot" id="gridBtn" data-i="grid" aria-label="Grid lines" aria-pressed="false"></button>
+    <button class="slot" id="adjust" data-i="sliders" aria-label="Adjust" aria-pressed="false"></button>
+  </div>
+  <div id="gridmenu" role="group" aria-label="Grid lines" hidden></div>
+  <canvas id="histo" width="128" height="48" aria-hidden="true"></canvas>
+  <div id="focus" aria-hidden="true"></div>
+  <button class="slot text" id="zoom">1×</button>
+  <div id="fxname" aria-live="polite"></div>
+  <button class="slot text" id="tex" hidden>Textures</button>
+  <div id="count" aria-live="assertive"></div>
+  <div id="rectime" hidden></div>
+  <div id="nocam" hidden><img src="pixelr-192.png" alt=""><p id="nocamText" role="status"></p><button class="big go" id="openCam">Try again</button><button class="big" id="openFile">Open a pix or video</button></div>
+  <div id="toast" role="status"></div>
+</main>
+<section id="panel">
+  <div id="fxbox">
+    <div id="cats" role="tablist" aria-label="Effect groups"></div>
+    <div id="bar"></div>
+  </div>
+  <div id="adjbox" hidden>
+    <div id="knobs" role="group" aria-label="Settings"></div>
+    <div id="dialrow"><input type="range" id="dial" min="0" max="100"><output id="dialVal"></output></div>
+    <div id="adjbtns"><button id="aReset">Reset</button><button id="aAll">Reset all</button><button id="aDone">Filters</button></div>
+    <small id="proNote" hidden>This browser sets ISO, shutter and focus by itself.</small>
+  </div>
+  <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button></div>
+  <div id="actions">
+    <button class="slot lg" id="galBtn" data-i="gallery" aria-label="Your pix"></button>
+    <button class="slot lg" id="pick" data-i="open" aria-label="Open a pix or video"></button>
+    <button id="shutter" aria-label="Take a pix"><span></span></button>
+    <button class="big go" id="save">Save pix</button>
+    <button class="slot lg" id="flip" data-i="flip" aria-label="Switch camera"></button>
+    <button class="slot lg" id="play" data-i="pause" aria-label="Pause"></button>
+  </div>
+</section>
+<dialog id="gal" aria-labelledby="galTitle">
+  <header><button class="slot" id="galClose" data-i="close" aria-label="Close"></button><h2 id="galTitle">Your pix</h2><button class="slot text" id="galSelect">Select</button></header>
+  <label id="autoRow"><span>Auto-save to phone</span><input type="checkbox" role="switch" id="autoSave"></label>
+  <p id="galNote" role="status"></p>
+  <div id="galGrid"></div>
+  <p id="galEmpty" hidden>Nothing here yet. Everything you snap or record will show up here.</p>
+  <div id="galActs" class="row" hidden><button class="big go" id="galSave">Save</button><button class="big go" id="galShare">Share</button><button class="big" id="galDel">Delete</button></div>
+</dialog>
+<dialog id="result" aria-label="Your pix">
+  <div id="shot"></div>
+  <div id="sharebox"><h2>Share to</h2><div id="apps"></div></div>
+  <p id="saveHint" role="status"></p>
+  <div class="row"><button class="big go" id="rSave"></button><button class="big" id="rAlt"></button></div>
+  <div class="row"><button class="big plain" id="rBack">Back</button><button class="big plain" id="rDel" hidden>Delete</button></div>
+</dialog>
+<dialog id="texbox" aria-labelledby="texTitle">
+  <h2 id="texTitle">Block textures</h2>
+  <p>Use the real blocks from your own copy of Minecraft. Choose a texture pack (.zip or .mcpack) or the game file (.jar).</p>
+  <p>On a computer with Java Edition, the game file is in <b>.minecraft/versions</b>.</p>
+  <p id="texNow" role="status"></p>
+  <button class="big go" id="texPick">Choose file</button>
+  <button class="big" id="texReset">Use built-in blocks</button>
+  <button class="big plain" id="texClose">Close</button>
+  <small>The file is read on this device and never uploaded.</small>
+</dialog>
+<input type="file" id="packFile" hidden>
+<input type="file" id="file" accept="image/*,video/*" hidden>
+<video id="vid" playsinline muted></video>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="packs.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="camera.js"></script>
+</body>
+</html>
