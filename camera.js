@@ -80,13 +80,14 @@ function zoomTo(v) {
   requestAnimationFrame(f);
 }
 $("zoom").onclick = () => {
+  if (st.trail) return; // a long exposure is adding up frames, which must all show the same view
   const base = [...(wide() ? [wide()] : []), 1, 2, 3, 5];
   if (hw.tele || hasHwZoom() && hw.zMax >= 9.5) base.push(10); if (hw.tele) base.push(20);
   const next = base.find(v => v > st.zoom + .05) ?? base[0];
   sfx.zoom(next > st.zoom); zoomTo(next);
 };
 const middle = () => { const p = [...fingers.values()], r = view.getBoundingClientRect(); return [((p[0].x + p[1].x) / 2 - r.left) / r.width, ((p[0].y + p[1].y) / 2 - r.top) / r.height]; };
-function pinch() { const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); if (st.screen === "camera" || st.zoom <= 1) return;
+function pinch() { if (st.trail) return; const [d0, z0, m0, c0] = g.pinch; setZoom(z0 * gap() / d0); if (st.screen === "camera" || st.zoom <= 1) return;
   // on uploads, keep the spot between your fingers under your fingers
   const b = framing(true).crop, m = middle(); st.pan = [0, 1].map(i => { const w = b[i + 2] / st.zoom, at = c0[i] + m0[i] * c0[i + 2] - m[i] * w; return Math.max(-1, Math.min(1, (at - b[i]) / ((b[i + 2] - w) / 2) - 1)); }); }
 
@@ -96,7 +97,7 @@ const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x 
 // st.meter is a gamma, so a smaller number is a brighter picture; the bar fills up as it gets brighter
 const expPct = () => Math.max(0, Math.min(100, ((1.85 - st.meter) / (1.85 - 0.45)) * 100));
 function syncExpFill() { const pct = expPct(); const f = $("expFill"); if (f) f.style.height = pct + "%"; }
-stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready()) return; setMenu(false);
+stageEl.addEventListener("pointerdown", e => { if (e.target.closest("button,#camMenu") || !ready() || st.trail) return; setMenu(false);
   // a first finger means none were down: forget any touch the phone never told us had ended
   if (e.isPrimary && fingers.size) { fingers.clear(); clearTimeout(g?.hold); g = null; st.peek = false; $("peekBadge").hidden = true; }
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -136,7 +137,7 @@ function lift(e) { if (!fingers.delete(e.pointerId) || !g || fingers.size) retur
 addEventListener("pointerup", lift); addEventListener("pointercancel", lift); stageEl.addEventListener("contextmenu", e => e.preventDefault());
 // iPhone: a pinch that starts on the buttons would zoom the whole app page; only a finished photo may be pinched that way
 for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, e => { if (!e.target.closest?.("#shot")) e.preventDefault(); }, { passive: false });
-stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready()) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
+stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready() || st.trail) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
 
 let focusT, meterT;
 function focusAt(X, Y) { const r = view.getBoundingClientRect(), a = (X - r.left) / r.width, b = (Y - r.top) / r.height; if (a < 0 || b < 0 || a > 1 || b > 1) return;

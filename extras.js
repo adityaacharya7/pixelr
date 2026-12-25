@@ -145,11 +145,14 @@ async function doubleExposure() {
 
 /* Adds up camera frames until it is tapped again or max seconds pass, then saves the result.
    mode: 1 keeps bright lights only, 2 averages, 3 averages small groups and keeps the brightest. begin and end change the camera around it */
+let cutShort = false; // tell the person on their return, once the camera is back
+document.addEventListener("visibilitychange", () => { if (!document.hidden && cutShort) { cutShort = false; setTimeout(toast, 1500, "The long exposure stopped because Pixelr was closed or the screen turned off.", 5000); } });
 async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look = lookName, size = false, begin, tick, end }) {
   if (snapping || !ready()) return; snapping = true;
   const mine = token, native = nat.on, name = stamp() + file; let timer, lock = null, over, begun = false, t0 = 0, early = false;
   const ended = new Promise(r => over = r); // least: seconds before the first frame is in, so finishing sooner has to wait for it
   st.trail = { stop: keep => { if (keep && begun && performance.now() - t0 < least * 1000) early = true; else over(keep && begun); } };
+  st.peek = false; $("peekBadge").hidden = true; if (g) { clearTimeout(g.hold); g.used = true; } // a finger already down stops counting
   try {
     setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish now and save"); $("shotChip").hidden = true;
     navigator.wakeLock?.request("screen").then(w => st.trail ? lock = w : w.release()).catch(() => { });
@@ -158,7 +161,7 @@ async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look 
     begun = true; syncRawCam(); dirty = true;
     t0 = performance.now(); let n = 0; const show = () => { const at = (performance.now() - t0) / 1000, s = at | 0; $("rectime").textContent = early ? "FINISHING" : text(s); if (++n % 10 === 0) tick?.(); if (mine !== token || document.hidden) over(false); else if (s >= max || early && at >= least) over(true); };
     $("rectime").hidden = false; show(); timer = setInterval(show, 200);
-    if (!await ended || mine !== token) return;
+    if (!await ended || mine !== token) { if (document.hidden) cutShort = true; return; }
     clearInterval(timer); $("rectime").textContent = "SAVING";
     const by = look(), [w, h] = dims(src()), full = native ? (size ? Math.max(nat.info.width, nat.info.height) : 2560) : Math.max(w, h), long = st.fx.id === "none" ? full : st.photoMax; let made;
     if (native) { made = nat.shoot(long, true).done; await made; } else made = jpeg(develop({ long }));

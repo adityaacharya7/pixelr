@@ -270,7 +270,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
                 triangle();
             }
             if (trailing > 0 && fresh) gather(src);
-            proxy(src);
+            proxy(seen(src)); // a long exposure's brightness is judged on what has added up so far
             // in a long exposure the next frame can be many seconds away, so come back for the small copy instead of waiting for it
             if (trailing > 0 && proxyFence != 0) view.postDelayed(view::requestRender, 80);
             Spec s = spec;

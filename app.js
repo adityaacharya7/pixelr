@@ -1289,7 +1289,8 @@ const CHANGELOG = [
       ["Remembered:", "Each filter keeps its color, and your presets save it too. Reset brings back the original."],
       ["Pixel art filter:", "In Retro: clean areas of color with dark outlines, like a scene from an old adventure game. Change Size in Adjust for bigger or smaller pixels."],
       ["Night terminal filter:", "In Letters: your scene drawn in glowing text on black, with strokes that follow the edges. Best with sunsets, neon and city lights."],
-      ["Telephoto cameras:", "Phones with a telephoto now zoom to 30×. On Android, Pixelr also finds telephotos that the phone lists as a separate camera. Settings shows which rear lenses your phone offers, while the rear camera is open."]
+      ["Telephoto cameras:", "Phones with a telephoto now zoom to 30×. On Android, Pixelr also finds telephotos that the phone lists as a separate camera. Settings shows which rear lenses your phone offers, while the rear camera is open."],
+      ["Better Astro shots:", "Long shutter times now use nearly every frame, for cleaner skies. Touching the picture can no longer spoil a running exposure, and star trails are brightened more evenly on Android."]
     ]
   },
   {

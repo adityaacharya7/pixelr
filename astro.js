@@ -100,7 +100,7 @@ function drawSky() {
     // the stops of a list, with Auto before the first
     const stops = (label, k, list) => slide(label, k, 0, list.length, 1, () => sky[k] ? 1 + list.indexOf(nearest(list, sky[k])) : 0, v => { sky[k] = v ? list[v - 1] : 0; });
     pick("Shoot", "type", stack ? [["stars", "Stars"], ["trails", "Star trails"]] : [["trails", "Star trails"]]);
-    slide("Time", "secs", 0, SKY_TIMES.length - 1, 1, () => SKY_TIMES.indexOf(nearest(SKY_TIMES, sky.secs)), v => { sky.secs = SKY_TIMES[v]; });
+    slide("Time", "secs", 0, SKY_TIMES.length - 1, 1, () => SKY_TIMES.indexOf(nearest(SKY_TIMES, sky.secs)), v => { sky.secs = SKY_TIMES[v]; drawSky(); });
     if (can.manual) { stops("Shutter", "shutter", can.shutters); stops("ISO", "iso", can.isos); }
     slide("Bright", "ev", -2, 3, .25, () => sky.ev, v => { sky.ev = v; });
     pick("Screen", "red", [[false, "Normal"], [true, "Red light"]]);
@@ -109,7 +109,8 @@ function drawSky() {
   for (const k of ["type", "red"]) for (const [b, v] of skyOut[k]) b.setAttribute("aria-pressed", v === sky[k]);
   body.classList.toggle("red-light", sky.red);
   $("skyFold").setAttribute("aria-expanded", sky.open); $("skyRows").hidden = $("skyNote").hidden = !sky.open;
-  put($("skyNote"), (can.infinity ? "Focus is locked at infinity." : "This camera focuses by itself.") + (can.manual ? "" : nativeApp ? " It doesn't allow manual ISO or shutter, so those are automatic." : " This browser sets ISO and shutter itself."));
+  put($("skyNote"), (can.infinity ? "Focus is locked at infinity." : "This camera focuses by itself.") + (can.manual ? "" : nativeApp ? " It doesn't allow manual ISO or shutter, so those are automatic." : " This browser sets ISO and shutter itself.")
+    + (sky.type === "stars" && sky.secs > 30 ? " Stars move across the sky, so past 30s they start to smear. Star trails suits longer times." : ""));
   skyText();
 }
 // the numbers beside the sliders. Auto shows what it would choose right now, so this runs whenever the light changes
@@ -122,6 +123,9 @@ function skyText() {
 $("skyFold").onclick = () => { if (snapping) return; sfx.click(); sky.open = !sky.open; skyKeep(); drawSky(); };
 
 /* ---------- the shot ---------- */
+/* How many frames are averaged at a time. A group that is still filling when time runs out isn't used, so groups are kept small next to
+   the whole shot: a sixteenth of it for stars, about a second for trails. t: seconds a frame, 0 if the camera decides */
+const skyBatch = (stars, secs, t) => stars ? within(Math.floor(secs / Math.max(t || 1 / 15, 1 / 30) / 16), 1, 16) : t ? within(Math.round(1 / t), 1, 8) : 8;
 async function astroShot() {
   if (snapping || counting || !ready()) return;
   // the tap itself shakes the phone, so there is always a short wait
@@ -129,7 +133,7 @@ async function astroShot() {
   const plan = skyPlan(), t = plan?.t || 0, stars = sky.type === "stars", total = secsText(sky.secs);
   // short frames are averaged in groups first, so noise doesn't pile up in the trails
   await longShot({
-    mode: stars ? 2 : 3, batch: t >= .9 ? (stars ? 4 : 1) : stars ? 16 : 8, max: sky.secs, least: t + .4, file: stars ? "-stars.jpg" : "-startrails.jpg", look: () => stars ? "Stars" : "Star trails", size: true,
+    mode: stars ? 2 : 3, batch: skyBatch(stars, sky.secs, t), max: sky.secs, least: t + .4, file: stars ? "-stars.jpg" : "-startrails.jpg", look: () => stars ? "Stars" : "Star trails", size: true,
     text: s => `${s}s / ${total}`,
     begin: async () => { skyShooting = true; $("rectime").hidden = false; $("rectime").textContent = "GET READY"; await skyAim(plan); await wait(500 + t * 1000); },
     tick: () => { levFresh = true; },

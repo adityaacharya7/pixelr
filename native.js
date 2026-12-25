@@ -126,7 +126,7 @@ const nat = (() => {
       if (N.track !== t) return; const w = wants(c), k = c.advanced?.[0] || {};
       if (!rec && JSON.stringify(w) !== cfg) {
         try { await start(w); } catch (e) { if (N.track === t) { console.error(e); setTimeout(() => N.track === t && openCamera(), 0); } return; }
-        if (N.track !== t) return; syncVidSpecUI(); dirty = true; }
+        if (N.track !== t) return; if (hw.track === t) { hw.caps = t.getCapabilities(); if (st.mode === "astro") drawSky(); } syncVidSpecUI(); dirty = true; }
       const msg = {}, put = (name, key, v) => { const j = JSON.stringify(v ?? null); if (j !== (sentCtl[key] ?? "null")) { sentCtl[key] = j; msg[name] = v ?? null; } };
       put("zoom", "zoom", k.zoom); put("torch", "torch", k.torch); put("focus", "focus", k.pointsOfInterest?.[0]); put("ev", "ev", k.exposureCompensation);
       const m = {}; if (k.exposureMode === "manual" && k.iso && k.exposureTime) { m.iso = Math.round(k.iso); m.time = k.exposureTime; } if (k.focusMode === "manual" && k.focusDistance) m.distance = k.focusDistance; if (st.mode === "astro") { m.still = true; if (skyShooting) m.night = true; } // still: on a tripod, a moving lens only adds blur
