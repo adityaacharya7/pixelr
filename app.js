@@ -1305,6 +1305,14 @@ addEventListener("keydown", e => {
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
   {
+    build: 29,
+    label: "v1.0.29",
+    items: [
+      ["Astro shutter up to 20s:", "The Shutter slider in Astro now always reaches 20 seconds. If your camera can't hold one frame that long, Pixelr adds shorter ones up to match."],
+      ["Smarter Auto in the dark:", "Under a really dark sky, Auto now picks a shutter of up to 20 seconds. Set Time to 90s or more to give it room."]
+    ]
+  },
+  {
     build: 28,
     label: "v1.0.28",
     items: [

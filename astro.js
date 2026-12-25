@@ -8,7 +8,7 @@ const skyKeep = () => { try { localStorage.astro = JSON.stringify(sky); } catch 
 // the Android app can turn every frame to match the sky before adding it, so stars stay dots for minutes
 const skyFollows = () => nat.on && sky.type === "stars" && sky.follow;
 const astroOn = () => st.mode === "astro" && st.screen === "camera";
-const SKY_TIMES = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600], SKY_SHUTTERS = [1 / 30, 1 / 15, 1 / 8, 1 / 4, 1 / 2, 1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20, 30];
+const SKY_TIMES = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600], SKY_SHUTTERS = [1 / 30, 1 / 15, 1 / 8, 1 / 4, 1 / 2, 1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20], SKY_LONGEST = 20;
 const SKY_ISOS = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800];
 const SKY_ADJ = { adj: [.8, 1, 1.12], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0], flare: 0 };
 const secsText = s => s < 60 ? s + "s" : s % 60 ? `${s / 60 | 0}m ${s % 60}s` : s / 60 + "m", shutterText = s => s < .9 ? `1/${Math.round(1 / s)}` : +s.toFixed(1) + "s";
@@ -19,29 +19,34 @@ const nearest = (l, v) => l.reduce((a, b) => Math.abs(Math.log(b / v)) < Math.ab
 function skyCan() {
   const iso = range("iso"), time = range("exposureTime"), manual = !!(iso && time && has("exposureMode", "manual"));
   const top = manual ? (nat.on && nat.info.timeTop || time.max) / 10000 : 0;
-  let shutters = manual ? SKY_SHUTTERS.filter(s => s <= top * 1.001 && s * 10000 >= time.min) : [], isos = manual ? SKY_ISOS.filter(v => v >= iso.min && v <= iso.max) : [];
+  let shutters = manual ? SKY_SHUTTERS.filter(s => s * 10000 >= time.min) : [], isos = manual ? SKY_ISOS.filter(v => v >= iso.min && v <= iso.max) : [];
   if (manual && !shutters.length) shutters = [top]; if (manual && !isos.length) isos = [Math.round(iso.max)];
   return { manual, top, shutters, isos, iso, least: manual ? time.min / 10000 : 0, infinity: !!range("focusDistance") && has("focusMode", "manual") };
 }
 
 /* ---------- which shutter and ISO to use ---------- */
 // skyMid: how bright the middle of the scene looks while framing, 0 to 1. skyShooting: the long exposure's settings are on
-let skyMid = .4, skyShooting = false;
+let skyMid = .4, skyShooting = false, skyUsed = null; // skyUsed: the plan of the shot being taken
 // what automatic exposure uses now, as ISO x seconds. Only the Android app can tell; 0 is unknown
 const skyMeter = () => nat.on && nat.meter ? nat.meter.iso * nat.meter.time / 10000 : 0;
 /* {t, i}: seconds a frame and ISO, or null to leave it to the camera. Whatever is on Auto is worked out from the light there is now:
-   the same as automatic exposure in ordinary light, and more where even the camera's best effort is still dark */
+   the same as automatic exposure in ordinary light, and more where even the camera's best effort is still dark.
+   T: the whole shutter time. Where the camera can't hold a frame that long, T is made of several of t. b: how much brighter adding them up is than one */
 function skyPlan(can = skyCan()) {
   if (!can.manual) return null;
-  let t = sky.shutter ? nearest(can.shutters, sky.shutter) : 0, i = sky.iso ? nearest(can.isos, sky.iso) : 0; const long = sky.secs / 2;
-  if (!t || !i) {
-    const now = skyMeter(), dark = skyMid < .12;
-    const need = now ? now * (dark ? Math.min(60, (.15 / Math.max(.01, skyMid)) ** 2.2) : 1) : dark ? 3200 : 0;
-    if (!need && !t && !i) return null;
-    t ||= within((need || 20) / (i || 400), can.least, Math.min(2, long, can.top)); i ||= Math.round(within((need || 20) / Math.min(t, long), can.iso.min, Math.min(3200, can.iso.max)));
+  const long = sky.secs / 2, frame = T => T / Math.ceil(T / can.top - .001), most = Math.min(3200, can.iso.max);
+  let T = sky.shutter ? Math.min(nearest(can.shutters, sky.shutter), long) : 0, i = sky.iso ? nearest(can.isos, sky.iso) : 0, need = 0;
+  if (!T || !i) {
+    const now = skyMeter(), dark = skyMid < .12; need = now ? now * (dark ? Math.min(240, (.15 / Math.max(.01, skyMid)) ** 2.2) : 1) : dark ? 3200 : 0;
+    if (!need && !T && !i) return null; need ||= 20;
+    if (!T) { // up to 2 seconds in most light. Longer once that needs a high ISO, but with a few frames in the shot, and less through a longer lens
+      T = within(need / (i || 400), can.least, Math.min(2, long, can.top)); const iso = i || within(need / T, can.iso.min, can.top > 2 ? Math.min(1600, most) : most);
+      if (T * iso < need * .99) T = Math.max(T, Math.min(need / iso, SKY_LONGEST / Math.max(1, st.zoom), sky.secs / 4)); if (T > 4) T = Math.round(T);
+    }
+    i ||= Math.round(within(need / frame(T), can.iso.min, most));
   }
   if (!sky.iso && i > 200) i = Math.round(i / 50) * 50; // steady enough to read
-  return { t: Math.min(t, long), i };
+  const t = frame(T); return { t, i, T, b: need ? within(need / (t * i), 1, T / t) : T / t };
 }
 
 /* ---------- camera settings ---------- */
@@ -63,9 +68,9 @@ function skyRelease() {
 /* ---------- brightness ---------- */
 // takes the glow off the background and lifts what is left. light: brightness of the picture, sorted, 0 to 255
 function skyLevels(light) {
-  const seen = light[light.length >> 1] / 255; let f = 1;
+  const seen = light[light.length >> 1] / 255; let f = skyUsed ? Math.min(3, skyUsed.b ** (1 / 2.2)) : 1;
   if (!skyShooting) { // how much brighter or darker the real settings will be than this preview
-    skyMid = seen; const p = skyPlan(), now = skyMeter(); if (p && now) f = within((p.t * p.i / now) ** (1 / 2.2), .2, 8); skyText();
+    skyMid = seen; const p = skyPlan(), now = skyMeter(); if (p && now) f = within((p.t * p.i * p.b / now) ** (1 / 2.2), .2, 12); skyText();
   }
   const mid = Math.min(1, seen * f), t = within((mid - .12) / .23, 0, 1), black = mid * .6 * (1 - t * t * (3 - 2 * t));
   const gain = within(.10 / (mid - black + .004), 1, 14) * 2 ** sky.ev; return [black / f, (black + 1 / gain) / f];
@@ -100,7 +105,7 @@ function drawSky() {
       r.oninput = () => { if (snapping) return drawSky(); set(+r.value); sfx.dial((r.value - min) / (max - min) * 100); skyText(); if (ready()) { lev = skyLevels(lumBuf); dirty = true; } };
       r.onchange = skyKeep; skyOut[k] = { r, o, get, min, max }; row(label, r, o); };
     // the stops of a list, with Auto before the first
-    const stops = (label, k, list) => slide(label, k, 0, list.length, 1, () => sky[k] ? 1 + list.indexOf(nearest(list, sky[k])) : 0, v => { sky[k] = v ? list[v - 1] : 0; });
+    const stops = (label, k, list) => slide(label, k, 0, list.length, 1, () => sky[k] ? 1 + list.indexOf(nearest(list, sky[k])) : 0, v => { sky[k] = v ? list[v - 1] : 0; if (k === "shutter" && sky.secs < sky.shutter * 2) sky.secs = SKY_TIMES.find(s => s >= sky.shutter * 2); drawSky(); }); // at least two of them
     pick("Shoot", "type", stack ? [["stars", "Stars"], ["trails", "Star trails"]] : [["trails", "Star trails"]]);
     if (nat.on && sky.type === "stars") pick("Sky", "follow", [[true, "Follow stars"], [false, "Keep still"]]);
     slide("Time", "secs", 0, SKY_TIMES.length - 1, 1, () => SKY_TIMES.indexOf(nearest(SKY_TIMES, sky.secs)), v => { sky.secs = SKY_TIMES[v]; drawSky(); });
@@ -113,13 +118,14 @@ function drawSky() {
   body.classList.toggle("red-light", sky.red);
   $("skyFold").setAttribute("aria-expanded", sky.open); $("skyRows").hidden = $("skyNote").hidden = !sky.open;
   put($("skyNote"), (can.infinity ? "Focus is locked at infinity." : "This camera focuses by itself.") + (can.manual ? "" : nativeApp ? " It doesn't allow manual ISO or shutter, so those are automatic." : " This browser sets ISO and shutter itself.")
+    + (can.manual && sky.shutter > can.top * 1.01 ? ` One frame can be ${shutterText(can.top)} at most here, so longer shutters are made by adding frames up.` : "")
     + (skyFollows() ? " Pixelr lines up the stars, so trees and buildings blur in longer shots." : sky.type === "stars" && sky.secs > 30 ? " Stars move across the sky, so past 30s they start to smear. " + (nat.on ? "Follow stars keeps them sharp." : "Star trails suits longer times.") : ""));
   skyText();
 }
 // the numbers beside the sliders. Auto shows what it would choose right now, so this runs whenever the light changes
 function skyText() {
   if (!skyBuilt) return; const p = skyPlan(), auto = (on, v) => on ? v : v ? "Auto " + v : "Auto";
-  const say = { secs: secsText(sky.secs), shutter: auto(sky.shutter, p && shutterText(p.t)), iso: auto(sky.iso, p && String(p.i)), ev: sky.ev ? (sky.ev > 0 ? "+" : "") + sky.ev : "Auto" };
+  const say = { secs: secsText(sky.secs), shutter: auto(sky.shutter, p && shutterText(p.T)), iso: auto(sky.iso, p && String(p.i)), ev: sky.ev ? (sky.ev > 0 ? "+" : "") + sky.ev : "Auto" };
   for (const k in say) { const s = skyOut[k]; if (!s) continue; const v = s.get(); if (+s.r.value !== v) s.r.value = v; s.r.style.setProperty("--pct", (v - s.min) / (s.max - s.min) * 100 + "%"); put(s.o, say[k]); if (s.r.ariaValueText !== say[k]) s.r.setAttribute("aria-valuetext", say[k]); }
   put($("skySum"), [sky.type === "stars" ? "Stars" : "Star trails", say.secs, ...(!skyOut.iso ? [] : sky.shutter || sky.iso ? [sky.shutter ? say.shutter + " shutter" : "Auto shutter", sky.iso ? "ISO " + say.iso : "Auto ISO"] : ["Auto exposure"])].join(" · "));
 }
@@ -140,9 +146,9 @@ async function astroShot() {
   await longShot({
     mode: stars ? 2 : 3, batch: skyFollows() ? skyGroup(t) : skyBatch(stars, sky.secs, t), follow: skyFollows(), max: sky.secs, least: t + .4, file: stars ? "-stars.jpg" : "-startrails.jpg", look: () => stars ? "Stars" : "Star trails", size: true,
     text: s => `${s}s / ${total}`,
-    begin: async () => { skyShooting = true; $("rectime").hidden = false; $("rectime").textContent = "GET READY"; await skyAim(plan); await wait(500 + t * 1000); },
+    begin: async () => { skyShooting = true; skyUsed = plan; $("rectime").hidden = false; $("rectime").textContent = "GET READY"; await skyAim(plan); await wait(500 + t * 1000); },
     tick: () => { levFresh = true; },
     // the camera would first finish the long frames it has already lined up, so start it afresh instead of leaving the view frozen
-    end: () => { skyShooting = false; if (t >= .4 && nat.on) nat.renew(t); skyAim(); }
+    end: () => { skyShooting = false; skyUsed = null; if (t >= .4 && nat.on) nat.renew(t); skyAim(); }
   });
 }
