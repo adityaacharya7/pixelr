@@ -1122,7 +1122,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
   syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
-  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps · OIS ${nat.rate.steady === 1 ? "on" : nat.rate.steady === 0 ? "off" : "not on this lens"}${st.mode === "video" && st.eis ? ` · EIS ${nat.rate.eis ? "on" : "off"}` : ""}${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps${nat.rate.steady >= 0 ? ` · OIS ${nat.rate.steady ? "on" : "off"}` : ""}${st.mode === "video" && st.eis ? ` · EIS ${nat.rate.eis ? "on" : "off"}` : ""}${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
   $("setReset").textContent = "Reset all settings";
 }
 $("setBtn").onclick = () => {
@@ -1135,13 +1135,17 @@ $("settings").onclose = () => { syncVolumeShutter(); dirty = true; };
 $("setSfx").onchange = e => { sfx.on = e.target.checked; syncSfx(); };
 $("setHaptics").onchange = e => { sfx.haptics = e.target.checked; };
 // lens (OIS) and electronic (EIS) stabilization: only the Android app can ask for them, and only on cameras that have them
+// the switches are for the whole phone, whichever camera is open: a front camera without them mustn't hide the rear one's
 function syncSteadyUI() {
-  const can = nat.on && nat.info.eis && nat.eisOk;
-  $("setSteady").hidden = !nat.ok; $("setEis").disabled = !can || !!rec; $("setEis").checked = st.eis && (can || !nat.on);
-  $("setEisNote").textContent = !nat.on || can ? "Video only. Smooths walking, crops in a little" : "This camera doesn't offer it";
-  const lens = nat.on && nat.info.ois;
-  $("setOis").disabled = !lens || !!rec; $("setOis").checked = st.ois && (lens || !nat.on);
-  $("setOisNote").textContent = !nat.on || lens ? "Photos and video. Less blur from shaky hands" : "This camera doesn't offer it";
+  const i = "oisRear" in nat.info ? nat.info : null; // nothing until a camera has been open
+  const show = (id, kind, on, works, about) => {
+    const front = !!i?.[kind + "Front"], rear = !!i?.[kind + "Rear"], can = works && (front || rear);
+    $(id).disabled = !can || !!rec; $(id).checked = on && (can || !i);
+    $(id + "Note").textContent = !i || (can && front && rear) ? about : !works ? "Doesn't work on this phone" : !can ? "This phone doesn't offer it to apps" : `${rear ? "Rear" : "Front"} camera only. ${about}`;
+  };
+  $("setSteady").hidden = !nat.ok;
+  show("setOis", "ois", st.ois, true, "Less blur from shaky hands");
+  show("setEis", "eis", st.eis, nat.eisOk, "Smooths walking in videos, crops in a little");
 }
 $("setOis").onchange = e => { sfx.click(); st.ois = e.target.checked; try { localStorage.ois = st.ois ? "1" : "0"; } catch { } if (st.screen === "camera" && !rec) camPush(); };
 $("setEis").onchange = e => { sfx.click(); st.eis = e.target.checked; try { localStorage.eis = st.eis ? "1" : "0"; } catch { } if (st.mode === "video" && st.screen === "camera" && !rec) camPush(); };
@@ -1274,6 +1278,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 26,
+    label: "v1.0.26",
+    items: [
+      ["Stabilization switches fixed:", "OIS and EIS no longer look missing when the front camera is open. Settings now says which camera has them."],
+      ["Tidier Settings:", "The bottom of Settings is cleaner and easier to read."]
+    ]
+  },
   {
     build: 25,
     label: "v1.0.25",

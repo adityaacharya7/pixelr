@@ -1786,10 +1786,25 @@ body:not([data-screen="camera"]) #brand,
 
 .set-foot {
   display: grid;
-  gap: 12px;
+}
+.set-legal {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10px;
+}
+.set-legal button {
+  min-height: 44px;
+  padding: 0 14px;
+  background: none;
+  font-size: 14px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-dim);
+  text-underline-offset: 4px;
 }
 .set-love {
-  margin: 6px 0 0;
+  margin: 0;
   text-align: center;
   font-size: 14px;
   color: var(--ink-dim);

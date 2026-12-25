@@ -266,6 +266,10 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                 if (mine != session || camera == null) { call.reject("superseded", "Superseded"); return; }
                 JSObject o = describe(request.getResolution(), isFront);
                 o.put("fps", range == null ? 30 : Math.min(fps, range.getUpper())); o.put("maxFps", top == null ? 30 : top.getUpper()); o.put("cameras", both ? 2 : 1); o.put("eis", eis > 0); o.put("ois", ois);
+                // the settings are for the whole phone, so they need to know about the camera that isn't open too
+                List<CameraInfo> fronts = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos), rears = CameraSelector.DEFAULT_BACK_CAMERA.filter(infos);
+                o.put("oisFront", !fronts.isEmpty() && hasSteadyLens(fronts.get(0))); o.put("oisRear", !rears.isEmpty() && hasSteadyLens(rears.get(0)));
+                o.put("eisFront", !fronts.isEmpty() && videoSteadying(fronts.get(0)) > 0); o.put("eisRear", !rears.isEmpty() && videoSteadying(rears.get(0)) > 0);
                 Log.i(TAG, "OPEN " + o);
                 call.resolve(o);
             });
