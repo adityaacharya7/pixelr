@@ -1286,7 +1286,8 @@ const CHANGELOG = [
     label: "v1.0.28",
     items: [
       ["Astro follows the stars:", "On Android, Stars now turns every frame to match the moving sky, so stars stay sharp dots for minutes and fainter ones show up. Trees and buildings blur in long shots; pick Keep still to hold them sharp instead."],
-      ["Hot pixels removed:", "The tiny bright dots that camera sensors add in long exposures are found and taken out while Astro follows the stars."]
+      ["Hot pixels removed:", "The tiny bright dots that camera sensors add in long exposures are found and taken out while Astro follows the stars."],
+      ["Beta versions:", "Want new features early? On Android, tap Try the beta in Settings. Pixelr never offers a beta by itself, and the next full release replaces it."]
     ]
   },
   {

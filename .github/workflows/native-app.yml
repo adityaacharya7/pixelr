@@ -5,8 +5,12 @@ on:
     branches: [native-camera]
   workflow_dispatch:
 
+concurrency:
+  group: android-beta
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -28,8 +32,8 @@ jobs:
         run: |
           CODE=$(gh release view latest --json name --jq .name | grep -oE 'Build #[0-9]+' | grep -oE '[0-9]+')
           echo "PIXELR_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
-          echo "PIXELR_VERSION_NAME=1.0.$CODE-native.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.%s-native.%s", build: %s, sha: "%s" };\n' "$CODE" "$GITHUB_RUN_NUMBER" "$CODE" "${GITHUB_SHA::7}" > build-info.js
+          echo "PIXELR_VERSION_NAME=1.0.$CODE-beta.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.%s-beta.%s", build: %s, sha: "%s" };\n' "$CODE" "$GITHUB_RUN_NUMBER" "$CODE" "${GITHUB_SHA::7}" > build-info.js
           npm ci && npm run cap:sync
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
@@ -62,6 +66,23 @@ jobs:
           path: pixelr-native.apk
           retention-days: 30
           if-no-files-found: ignore
+      # The app reads this release only when someone taps "Try the beta". It is a pre-release of its own, so "latest" and update prompts never see it.
+      - name: Publish beta
+        if: github.ref == 'refs/heads/native-camera'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f pixelr-native.apk ] || { echo "::warning::not signed, so no beta"; exit 0; }
+          NAME="pixelr-$PIXELR_VERSION_NAME.apk"; cp pixelr-native.apk "$NAME"
+          node scripts/make-update-manifest.mjs "$NAME" "$PIXELR_VERSION_NAME" "$PIXELR_VERSION_CODE" "https://github.com/${GITHUB_REPOSITORY}/releases/download/beta/${NAME}"
+          TITLE="Pixelr beta v$PIXELR_VERSION_NAME"
+          NOTES="Test version for Android, commit \`${GITHUB_SHA::7}\`. It installs over Pixelr and keeps your pix and settings. The next full release replaces it."
+          gh release view beta >/dev/null 2>&1 || gh release create beta --prerelease --latest=false --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+          gh release upload beta "$NAME" --clobber
+          gh release upload beta update.json --clobber
+          gh release edit beta --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+          # keep the last two, for phones that are downloading right now
+          gh release view beta --json assets --jq '.assets[].name' | grep -E '^pixelr-.*\.apk$' | sort -V | head -n -2 | while read -r old; do gh release delete-asset beta "$old" --yes; done
 
   # slow, so only when started by hand from the Actions page
   emulator:

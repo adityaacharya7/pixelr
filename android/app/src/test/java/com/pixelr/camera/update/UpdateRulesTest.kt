@@ -82,6 +82,14 @@ class UpdateRulesTest {
         assertTrue(UpdateRules.isHop(URL("https://release-assets.githubusercontent.com/x"))); assertFalse(UpdateRules.isHop(URL("https://evilgithubusercontent.com/x"))); assertFalse(UpdateRules.isHop(URL("http://release-assets.githubusercontent.com/x")))
     }
 
+    @Test fun betasAndReleasesTakeTurns() {
+        fun newer(v: String, code: Long, beta: Boolean, mine: String, mineCode: Long) = UpdateRules.isNewer(good.copy(version = v, versionCode = code, beta = beta), mine, mineCode)
+        assertTrue(newer("1.0.27-beta.13", 27, true, "1.0.27", 27)); assertTrue(newer("1.0.27-beta.14", 27, true, "1.0.27-beta.13", 27)); assertTrue(newer("1.0.27-beta.13", 27, true, "1.0.27-native.12", 27))
+        assertFalse(newer("1.0.27-beta.13", 27, true, "1.0.27-beta.13", 27)); assertFalse(newer("1.0.27-beta.9", 27, true, "1.0.27-beta.13", 27))
+        assertTrue(newer("1.0.28", 28, false, "1.0.27-beta.13", 27)); assertFalse(newer("1.0.27", 27, false, "1.0.27-beta.13", 27)); assertFalse(newer("1.0.27-beta.99", 27, true, "1.0.28", 28))
+        assertTrue(UpdateRules.isRelease(URL(UpdateRules.BETA_URL)))
+    }
+
     @Test fun manifestMustMakeSense() {
         assertEquals(good, UpdateRules.check(good))
         for (bad in listOf(good.copy(version = "<b>"), good.copy(versionCode = 0), good.copy(sha256 = "abc"), good.copy(size = 1L shl 40), good.copy(apkUrl = "https://example.com/a.apk"), good.copy(apkUrl = "nope"), good.copy(apkUrl = UpdateRules.MANIFEST_URL)))

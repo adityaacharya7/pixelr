@@ -20,17 +20,26 @@ data class UpdateInfo(
     val size: Long,
     val notes: String,
     val mandatory: Boolean,
+    val beta: Boolean = false,
 )
 
 /** Where updates may come from and what a believable one looks like. No Android classes, so it can be tested on any computer. */
 object UpdateRules {
     private const val RELEASES = "/adityaacharya7/pixelr/releases/download/"
     const val MANIFEST_URL = "https://github.com${RELEASES}latest/update.json"
+    /** Test versions. Only looked at when someone asks for one. */
+    const val BETA_URL = "https://github.com${RELEASES}beta/update.json"
     const val MAX_MANIFEST = 64L * 1024
     const val MAX_APK = 100L * 1024 * 1024
 
     /** This project's own release files. */
     fun isRelease(url: URL) = secure(url) && url.host.equals("github.com", true) && url.path.startsWith(RELEASES) && !url.path.contains("..")
+
+    /** 13 for "1.0.27-beta.13", 0 for an ordinary release. */
+    fun betaNumber(version: String) = Regex("-(?:beta|native)\\.(\\d{1,9})$").find(version)?.groupValues?.get(1)?.toLong() ?: 0
+
+    /** A beta carries the number of the release it was built on, so the next release always replaces it. Among those, the later beta wins. */
+    fun isNewer(i: UpdateInfo, version: String, code: Long) = i.versionCode > code || i.beta && i.versionCode == code && betaNumber(i.version) > betaNumber(version)
 
     /** GitHub passes downloads on to its own file servers; nowhere else is followed. */
     fun isHop(url: URL) = isRelease(url) || secure(url) && url.host.lowercase().endsWith(".githubusercontent.com")

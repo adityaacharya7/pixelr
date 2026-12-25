@@ -7,11 +7,11 @@ const [apk, version, code, apkUrl, out = "update.json"] = process.argv.slice(2);
 const versionCode = Number(code);
 if (!apk || !version || !apkUrl || !Number.isInteger(versionCode) || versionCode < 1) throw Error("usage: make-update-manifest.mjs <apk> <version> <versionCode> <apkUrl> [out]");
 
-// the notes are the app's own What's New entry for this build
+// the notes are the app's own What's New entry for this build; a beta shows the entry of the release it is leading up to
 const app = fs.readFileSync("app.js", "utf8").replaceAll("\r\n", "\n"), from = app.indexOf("const CHANGELOG = ["), to = app.indexOf("\n];", from);
 if (from < 0 || to < 0) throw Error("CHANGELOG not found in app.js");
 const log = new Function(`return ${app.slice(from + "const CHANGELOG = ".length, to + 2)}`)();
-const entry = log.find(r => r.build === versionCode);
+const entry = /-beta\./.test(version) ? log[0] : log.find(r => r.build === versionCode);
 if (!entry) console.warn(`::warning::no What's New entry for build ${versionCode}, so the update gets a general note`);
 const releaseNotes = entry ? entry.items.map(([lead, body]) => `${lead} ${body}`).join("\n") : "Fixes and improvements.";
 

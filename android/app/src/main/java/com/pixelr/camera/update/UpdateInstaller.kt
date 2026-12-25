@@ -53,7 +53,8 @@ object UpdateInstaller {
         if (found.packageName != context.packageName) throw UpdateException("PACKAGE", "it is ${found.packageName}")
         val mine = installed(context)
         if (versionCode(found) != expected.versionCode) throw UpdateException("VERSION", "it is ${versionCode(found)}, not ${expected.versionCode}")
-        if (versionCode(found) <= versionCode(mine)) throw UpdateException("VERSION", "not newer")
+        if (expected.beta && found.versionName != expected.version) throw UpdateException("VERSION", "it is ${found.versionName}, not ${expected.version}")
+        if (!UpdateRules.isNewer(expected, mine.versionName ?: "", versionCode(mine))) throw UpdateException("VERSION", "not newer")
         val now = signers(mine).first; val (theirs, before) = signers(found)
         if (now.isEmpty() || theirs.isEmpty() || theirs != now && !before.containsAll(now)) throw UpdateException("SIGNATURE", "signed with a different key")
     }

@@ -3,7 +3,7 @@
    done by AppUpdaterPlugin.kt. On the web there is nothing to install, so none of this runs. Loaded after app.js. */
 const updater = (() => {
   const P = nativeApp ? window.Capacitor?.Plugins?.AppUpdater : null, box = $("updBox"), DAY = 864e5;
-  if (!P) return { ok: false, manual() { }, back: () => false };
+  if (!P) return { ok: false, manual() { }, beta() { }, back: () => false };
   let info = null, state = "", looking = null, after = "", asked = false, run = 0, hopeless = false;
   const mb = n => (n / 1048576).toFixed(1);
   const saved = () => { try { return JSON.parse(localStorage.updLater || "{}"); } catch { return {}; } };
@@ -42,7 +42,7 @@ const updater = (() => {
   }
   // next: what the big button does. no: the quiet button, left out where a required update leaves no choice
   const VIEW = {
-    offer: () => ({ say: info.mandatory ? "This update is needed to keep using Pixelr." : "Your pix and settings stay where they are.", next: ["Update now", begin], no: ["Later", later] }),
+    offer: () => ({ say: info.beta ? "This is a test version, so expect some rough edges. Your pix and settings stay, and the next full release replaces it." : info.mandatory ? "This update is needed to keep using Pixelr." : "Your pix and settings stay where they are.", next: ["Update now", begin], no: ["Later", later] }),
     permission: () => ({ say: "Android needs your OK before Pixelr can install its own updates. Turn on \"Allow from this source\", then come back here.", next: ["Open settings", settings], no: ["Not now", later] }),
     downloading: () => ({ say: "Downloading…", bar: true, no: ["Cancel", stop], always: true }),
     checking: () => ({ say: "Checking the download…", bar: true }),
@@ -61,7 +61,7 @@ const updater = (() => {
   }
   function open(i) { info = i; asked = true; notes(i.notes || ""); bar(0, i.size); show("offer"); }
   function shut() { state = ""; if (box.open) box.close(); syncVolumeShutter(); wakeTick(); dirty = true; }
-  function later() { try { localStorage.updLater = JSON.stringify({ code: info.versionCode, at: Date.now() }); } catch { } P.cancel().catch(() => { }); say(`v${info.version} is ready when you are.`); shut(); }
+  function later() { if (info.beta) { P.cancel().catch(() => { }); say("The beta is here whenever you want it."); return shut(); } try { localStorage.updLater = JSON.stringify({ code: info.versionCode, at: Date.now() }); } catch { } P.cancel().catch(() => { }); say(`v${info.version} is ready when you are.`); shut(); }
   box.addEventListener("cancel", e => { e.preventDefault(); back(); });
   // true when Back was used up here; a required update lets it through, which leaves the app
   function back() {
@@ -80,9 +80,9 @@ const updater = (() => {
       if (mine !== run) return;
       bar(0, info.size); show("downloading");
       // the release may have moved on since the dialog opened
-      const now = await P.check(); if (mine !== run) return;
+      const now = await P.check({ beta: !!info.beta }); if (mine !== run) return;
       if (!now.newer) { say("You're up to date."); return shut(); }
-      if (now.versionCode !== info.versionCode) notes(now.notes || ""); info = now; show("downloading");
+      if (now.version !== info.version) notes(now.notes || ""); info = now; show("downloading");
       await P.download(); if (mine !== run) return;
       show("installing"); await P.install();
     } catch (e) {
@@ -119,6 +119,15 @@ const updater = (() => {
     catch (e) { console.warn(e); say(["NETWORK", "TIMEOUT"].includes(e.code) ? "Couldn't check. Look at your internet connection and try again." : "Couldn't check for updates right now. Try again later."); }
     finally { b.disabled = false; b.textContent = "Check updates"; }
   }
+  // only ever looked for when this button is tapped, so nobody is offered a test version unasked
+  async function beta() {
+    const b = $("updBeta"); b.disabled = true; b.textContent = "Checking…"; say("Looking for a beta…");
+    try { const i = await P.check({ beta: true }); if (i.newer) { say(`Beta v${i.version} is available.`); open(i); } else say(betaOf(i.installedVersion) ? `You have the newest beta (v${i.installedVersion}).` : "There's no beta newer than your version right now."); }
+    catch (e) { console.warn(e); say(["NETWORK", "TIMEOUT"].includes(e.code) ? "Couldn't check. Look at your internet connection and try again." : "There's no beta right now."); }
+    finally { b.disabled = false; b.textContent = "Try the beta"; }
+  }
+  const betaOf = v => /-beta\./.test(v || "");
+  $("updBeta").hidden = false; $("updBeta").onclick = () => { sfx.click(); beta(); };
   say("Pixelr looks for updates when it opens."); setTimeout(launch, 3500);
-  return { ok: true, manual, back };
+  return { ok: true, manual, beta, back };
 })();

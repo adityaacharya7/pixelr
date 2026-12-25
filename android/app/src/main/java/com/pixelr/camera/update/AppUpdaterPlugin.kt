@@ -58,24 +58,25 @@ class AppUpdaterPlugin : Plugin() {
         Log.w(TAG, "${u.code}: ${u.message}", u.cause); call.reject(u.message, u.code)
     }
 
-    /** The newest release, and what is installed now. */
+    /** The newest release, or with beta the newest test version, and what is installed now. */
     @PluginMethod
     fun check(call: PluginCall) {
+        val beta = call.getBoolean("beta", false) == true
         worker.execute {
             try {
                 val out = ByteArrayOutputStream()
-                Download(UpdateRules::isHop).run(UpdateRules.MANIFEST_URL, out, UpdateRules.MAX_MANIFEST)
+                Download(UpdateRules::isHop).run(if (beta) UpdateRules.BETA_URL else UpdateRules.MANIFEST_URL, out, UpdateRules.MAX_MANIFEST)
                 val mine = UpdateInstaller.installed(context); val code = UpdateInstaller.versionCode(mine)
                 val found = try {
                     val j = JSONObject(out.toString("UTF-8"))
                     UpdateRules.check(UpdateInfo(j.getString("version"), j.getLong("versionCode"), j.getString("apkUrl"), j.getString("sha256").lowercase(), j.optLong("size", 0),
-                        j.optString("releaseNotes").take(6000), j.optBoolean("mandatory", false) || code < j.optLong("minVersionCode", 0)))
+                        j.optString("releaseNotes").take(6000), !beta && (j.optBoolean("mandatory", false) || code < j.optLong("minVersionCode", 0)), beta))
                 } catch (e: org.json.JSONException) { throw UpdateException("MANIFEST", "unreadable release information", e) }
                 info = found
                 call.resolve(JSObject().put("installedCode", code).put("installedVersion", mine.versionName ?: "")
                     .put("debug", context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
                     .put("version", found.version).put("versionCode", found.versionCode).put("size", found.size).put("notes", found.notes)
-                    .put("mandatory", found.mandatory).put("newer", found.versionCode > code))
+                    .put("mandatory", found.mandatory).put("beta", beta).put("newer", UpdateRules.isNewer(found, mine.versionName ?: "", code)))
             } catch (e: Exception) { fail(call, e) }
         }
     }
@@ -84,7 +85,8 @@ class AppUpdaterPlugin : Plugin() {
     @PluginMethod
     fun download(call: PluginCall) {
         val want = info ?: return call.reject("check first", "MANIFEST")
-        if (want.versionCode <= UpdateInstaller.versionCode(UpdateInstaller.installed(context))) return call.reject("not newer", "VERSION")
+        val have = UpdateInstaller.installed(context)
+        if (!UpdateRules.isNewer(want, have.versionName ?: "", UpdateInstaller.versionCode(have))) return call.reject("not newer", "VERSION")
         val mine: Job
         synchronized(lock) {
             if (stage == Stage.DOWNLOADING || stage == Stage.INSTALLING) return call.reject("already updating", "BUSY")
