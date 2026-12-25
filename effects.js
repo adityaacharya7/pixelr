@@ -94,6 +94,19 @@ const FX = [
     float r=R.y/C.y,s=h21(vec2(c.x,7.)),l=L(K(m));float f=fract(T*(.12+.22*s)+s*9.-c.y/r*(.6+.5*s));float tr=1.-f;
     float g=h21(c+floor(T*(2.+5.*h21(c)))*.37);float i=ink(p,64+int(g*32.));float v=pow(l,.85)*1.3*(.72+.5*tr*tr)+.04*tr;
     vec3 k=mix(vec3(.05,.75,.25),vec3(.75,1.,.8),smoothstep(.6,1.1,v))*v;if(f<.02)k=vec3(.85,1.,.9)*(.35+l);return k*i*1.3+vec3(.02,.42,.15)*l*l;}` },
+  // text art of a night scene: strokes / \ | - follow the edges, dots and dashes fill the dark, solid blocks are the lights. The characters are drawn here, not taken from a font
+  { id: "nightterm", name: "Night terminal", cat: "Letters", snap: "text", cols: [64, 120, 200], code: `float bar(float d,float t){return smoothstep(t+.7,t-.7,d);}
+  vec3 fx(vec2 p){${CELL}vec3 k=K(m);float day=smoothstep(.16,.62,L(S(R*.5,max(R.x,R.y)))),G=mix(.82,2.8,day),l=pow(L(k),G),w=C.x*1.1; // the brighter the scene, the harder it is pulled down into night
+   
+    vec2 g=vec2(L(S(m+vec2(w,0),w))-L(S(m-vec2(w,0),w)),L(S(m+vec2(0,w),w))-L(S(m-vec2(0,w),w)));float near=(L(S(m+vec2(w,0),w))+L(S(m-vec2(w,0),w))+L(S(m+vec2(0,w),w))+L(S(m-vec2(0,w),w)))*.25;
+    float e=length(g)/(.18+.8*near)*step(near,L(S(m,w))+.002),n=mod(floor(atan(g.y,g.x)/.7854+.5),4.);vec2 d=(q-.5)*C;float t=max(.55,C.x*.085);
+    float s=n<.5?abs(d.x):n<1.5?abs(d.x*C.y+d.y*C.x)/length(C):n<2.5?abs(d.y):abs(d.x*C.y-d.y*C.x)/length(C);
+    float v=l*l*(3.-2.*l)*.6+l*.4+(h21(c)-.5)*.07,r=abs(d.y),x=abs(d.x),f=0.;
+    if(v>.62)f=bar(max(x-C.x*.40,r-C.y*.36),0.);else if(v>.40)f=max(bar(max(x-C.x*.42,abs(r-C.y*.17)-t),0.),0.);else if(v>.20)f=bar(max(x-C.x*.36,r-t),0.);else if(v>.05)f=bar(length(vec2(x,r)),t*1.15)*.8;
+    float o=smoothstep(.34,.52,e);f=mix(f,bar(s,t*1.2),o);
+    vec3 z=k/max(max(k.r,max(k.g,k.b)),.02);z=mix(vec3(L(z)),z,1.35+1.5*day*smoothstep(1.,.7,L(k)));z=mix(z*vec3(.92,.74,1.12)+vec3(.05,.0,.09),z*vec3(1.12,.94,.76),smoothstep(.10,.6,l));
+    vec3 a=max(z,0.)*(.20+.95*pow(v>0.?v:0.,.75)+.38*o),b=S(p,C.x*5.),h=S(p,C.x*14.);
+    b=pow(b,vec3(G+.9));h=pow(h,vec3(G+.9));vec3 y=b*.32+h*.18+vec3(.010,.006,.022);return (a*f+y)*(.86+.14*cos(p.y/C.y*12.566));}` },
   { id: "type", name: "Typewriter", cat: "Letters", snap: "text", cols: [40, 110, 200], code: `vec3 fx(vec2 p){${CELL}
     float l=L(K(m)),i=glyph(p,1.-l)*(.75+.25*h21(c));vec3 pa=vec3(.93,.90,.82)*(.96+.05*vn(p/R.x*90.));return mix(pa,vec3(.13,.12,.17),i);}` },
 

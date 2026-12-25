@@ -1283,9 +1283,10 @@ const CHANGELOG = [
     build: 27,
     label: "v1.0.27",
     items: [
-      ["Color wheel:", "Give 14 filters any color you like, such as a pink terminal, blue night vision or green synthwave. Pick one and tap the small wheel on the picture."],
+      ["Color wheel:", "Give 15 filters any color you like, such as a pink terminal, blue night vision or green synthwave. Pick one and tap the small wheel on the picture."],
       ["Remembered:", "Each filter keeps its color, and your presets save it too. Reset brings back the original."],
-      ["Pixel art filter:", "In Retro: clean areas of color with dark outlines, like a scene from an old adventure game. Change Size in Adjust for bigger or smaller pixels."]
+      ["Pixel art filter:", "In Retro: clean areas of color with dark outlines, like a scene from an old adventure game. Change Size in Adjust for bigger or smaller pixels."],
+      ["Night terminal filter:", "In Letters: your scene drawn in glowing text on black, with strokes that follow the edges. Best with sunsets, neon and city lights."]
     ]
   },
   {

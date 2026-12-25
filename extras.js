@@ -5,7 +5,7 @@
 // words people may type that aren't in a filter's name or group
 const TAGS = {
   "black and white bw b&w mono monochrome grey gray": "f_mono100 f_mono400 f_mono3200 f_ortho noir film mv_sincity mv_giediprime n_tintype mac news sketch",
-  "neon night city lights cyberpunk": "cyber neon m_nightcity f_cine800 f_night1600 d_smear mv_br2049 mv_bladerunner mv_neondemon mv_atomic mv_fallenangels mv_cyberpunk mv_akira mv_tron mv_johnwick",
+  "neon night city lights cyberpunk": "cyber neon m_nightcity f_cine800 f_night1600 d_smear nightterm mv_br2049 mv_bladerunner mv_neondemon mv_atomic mv_fallenangels mv_cyberpunk mv_akira mv_tron mv_johnwick",
   "blue cold teal": "d_blue mv_ghost mv_tron mv_atomic mv_dragontattoo mv_shapeofwater mv_br2049 f_turquoise n_cyan blueprint",
   "warm orange gold sunny summer": "golden m_sunset d_warm d_candle f_gold f_holiday mv_br2049 mv_madmax mv_dune mv_sicario mv_oppenheimer mv_batman sepia",
   "green": "mv_matrix mv_fallenangels mv_shapeofwater f_green400 matcha pocket nv d_nightshot term rain mv_midsommar",
