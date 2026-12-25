@@ -673,6 +673,106 @@ body.recording #vidSpec {
   background: rgba(24, 29, 36, 0.92);
 }
 
+/* ---------- Color wheel ---------- */
+#hueBtn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 36px;
+  height: 36px;
+  z-index: 2;
+  background: rgba(24, 29, 36, 0.92);
+}
+#hueBtn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+#hueBtn canvas {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
+}
+#hueBtn.set {
+  box-shadow:
+    inset 0 -4px var(--now),
+    inset var(--b) var(--b) var(--chassis-lit),
+    inset calc(var(--b) * -1) 0 var(--chassis-shade);
+}
+[data-mode="astro"][data-screen="camera"] #hueBtn,
+.exposing #hueBtn,
+body:has(#nocam:not([hidden])) #hueBtn {
+  display: none;
+}
+#huebox {
+  height: 162px;
+  padding: 12px 16px 6px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 18px;
+  animation: drawerIn 180ms var(--ease);
+}
+#hueWheel {
+  position: relative;
+  flex: none;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: crosshair;
+}
+#hueWheel canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+#hueKnob {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 3px solid #fff;
+  outline: 2px solid var(--bg);
+  pointer-events: none;
+}
+#hueSide {
+  flex: 0 1 220px;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+#hueName {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#hueDots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+#hueDots button {
+  height: 27px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+#hueDots button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 2px var(--bg),
+    0 0 0 2px #fff;
+}
+#huebox .big {
+  min-height: 38px;
+  padding: 6px;
+  font-size: 14px;
+}
+#huebox .big:disabled {
+  opacity: 0.45;
+}
+
 #count {
   position: absolute;
   font-family: var(--font-px);

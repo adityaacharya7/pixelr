@@ -24,6 +24,7 @@ const files = [
   "astro.js",
   "updater.js",
   "layout.js",
+  "wheel.js",
   "viewer.js",
   "camera.js",
   "sw.js",

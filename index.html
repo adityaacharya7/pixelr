@@ -54,6 +54,7 @@
   <div id="fxname" aria-live="polite"></div>
   <button class="slot text" id="shotChip" hidden></button>
   <button class="slot text" id="tex" hidden>Textures</button>
+  <button class="slot" id="hueBtn" aria-label="Change this filter's color" aria-expanded="false" aria-controls="huebox" hidden><canvas></canvas></button>
   <div id="count" aria-live="assertive"></div>
   <div id="rectime" hidden></div>
   <div id="peekBadge" aria-hidden="true" hidden>ORIGINAL</div>
@@ -71,6 +72,14 @@
     <div id="dialrow"><input type="range" id="dial" min="0" max="100"><output id="dialVal"></output></div>
     <div id="adjbtns"><button id="aReset">Reset</button><button id="aAll">Reset all</button><button id="aPreset">Preset</button><button id="aDone">Filters</button></div>
     <small id="proNote" hidden>This browser sets ISO, shutter and focus by itself.</small>
+  </div>
+  <div id="huebox" role="group" aria-labelledby="hueName" hidden>
+    <div id="hueWheel" role="slider" tabindex="0" aria-label="Color" aria-valuemin="0" aria-valuemax="360"><canvas></canvas><i id="hueKnob"></i></div>
+    <div id="hueSide">
+      <b id="hueName"></b>
+      <div id="hueDots"></div>
+      <div class="row"><button type="button" class="big" id="hueReset">Reset</button><button type="button" class="big" id="hueDone">Filters</button></div>
+    </div>
   </div>
   <div id="astroBox"><button type="button" id="skyFold" aria-expanded="true" aria-controls="skyRows"><span id="skySum"></span><i aria-hidden="true"></i></button><div id="skyRows"></div><small id="skyNote"></small></div>
   <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="booth" aria-pressed="false">Booth</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button><button data-mode="astro" aria-pressed="false">Astro</button></div>
@@ -275,6 +284,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
 </body>
 </html>

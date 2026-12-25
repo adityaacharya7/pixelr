@@ -395,7 +395,7 @@ function buildBar() {
   centerActiveInBar(false); syncFavBtn(); if (list.length) queueVisibleThumbs();
 }
 ["Favs", "Mine", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
-let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = f.strength ?? 100; if (!rec) resetFeed(); } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
+let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = f.strength ?? 100; if (typeof wheel !== "undefined") wheel.chosen(f); if (!rec) resetFeed(); } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
   if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
   else if (f.adj) { st.saved ??= { adj: { ...st.adj }, aspect: st.aspect }; st.adj = { ...S0, ...f.adj }; if (!rec) setShape(f.shape ?? st.saved.aspect, false); }
@@ -1028,7 +1028,7 @@ $("result").onclose = () => { wmSeq++; wmPending = null; clearTimeout(reframeT);
 
 /* ---------- the person's own Minecraft textures ---------- */
 let packName = "";
-function syncTex() { $("tex").hidden = st.fx.snap !== "block"; }
+function syncTex() { if (typeof wheel !== "undefined") wheel.sync(); $("tex").hidden = st.fx.snap !== "block"; }
 function texNow(m) { $("texNow").textContent = m || (packName ? `Using ${packName}` : "Using the built-in blocks."); $("texReset").hidden = !packName; }
 function applyPack(tiles, name) { eng.useTiles(tiles); packName = name; dirty = true; refreshThumbs(); }
 $("tex").onclick = () => { texNow(); $("texbox").showModal(); syncVolumeShutter(); };
@@ -1058,6 +1058,7 @@ window.__pixelrBack = () => {
   if ($("viewer").open) { if (!$("vSheet").hidden) vSheet(null); else $("viewer").close(); return true; }
   if ($("gal").open) { $("gal").close(); return true; }
   if (!$("camMenu").hidden) { setMenu(false); return true; }
+  if (!$("huebox").hidden) { wheel.show(false); return true; }
   if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); return true; }
   if (st.screen !== "camera") { leave(); return true; }
   return false;
@@ -1243,12 +1244,12 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "layout", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "layout", "tones", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }); syncAstro();
-  layout.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
+  layout.clear(); wheel.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
@@ -1278,6 +1279,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 27,
+    label: "v1.0.27",
+    items: [
+      ["Color wheel:", "Give 14 filters any color you like, such as a pink terminal, blue night vision or green synthwave. Pick one and tap the small wheel on the picture."],
+      ["Remembered:", "Each filter keeps its color, and your presets save it too. Reset brings back the original."]
+    ]
+  },
   {
     build: 26,
     label: "v1.0.26",

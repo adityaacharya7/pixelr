@@ -200,4 +200,24 @@ FX.push(
 for (const [id, cat] of [["digicam", "Digicam"], ["party", "Digicam"], ["instant", "Nostalgia"], ["sepia", "Nostalgia"], ["leak", "Nostalgia"], ["super8", "Nostalgia"]]) fxById(id).cat = cat;
 fxById("sepia").name = "Sepia print"; fxById("instant").name = "Instant pix";
 CATS.splice(0, CATS.length, "Digicam", "Film", "Movies", "Nostalgia", "Aesthetic", "Modes", "Retro", "Blocks", "Letters", "Print");
+/* ---------- filters the color wheel can recolor ---------- */
+/* own is the color the filter starts with. "turn" moves every color round the wheel together, "tint" colors a grey picture and keeps its whites, "light" colors the light itself. */
+const WHEEL = { amber: ["turn", 35], term: ["turn", 135], rain: ["turn", 137], nv: ["turn", 134], pocket: ["turn", 83], vector: ["turn", 160], synth: ["turn", 336], neon: ["turn", 343], cyber: ["turn", 325],
+  riso: ["turn", 352], blueprint: ["turn", 216], n_cyan: ["turn", 207], mac: ["light", 0, 0], sepia: ["tint", 35, .45] };
+const WHEEL_GLSL = { turn: `float a=max(k.r,max(k.g,k.b)),d=a-min(k.r,min(k.g,k.b)),h=d<.0001?0.:a==k.r?(k.g-k.b)/d:a==k.g?2.+(k.b-k.r)/d:4.+(k.r-k.g)/d;vec3 n=vec3(a)-d*PR[7].z*(1.-hueOf(h/6.+PR[7].y));return n+max(0.,L(k)-L(n))*.35;`,
+  tint: `return pow(vec3(L(k)),1.+PR[7].z*1.5*(1.-hueOf(PR[7].y)));`, light: `return L(k)*mix(vec3(1),hueOf(PR[7].y),PR[7].z*.85);` };
+for (const id in WHEEL) {
+  const f = fxById(id), [kind, h, s = 1] = WHEEL[id];
+  for (const m of MODES) if (m.look === f) m.look = { ...f }; // a mode keeps the colors it was made with
+  f.wheel = { kind, own: [h, s] }; f.p = Array(32).fill(0);
+  f.code = f.code.replace("vec3 fx(vec2 p)", "vec3 fx0(vec2 p)") + `
+vec3 hueOf(float h){return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.);}
+vec3 fx(vec2 p){vec3 k=clamp(fx0(p),0.,1.);if(PR[7].x<.5)return k;${WHEEL_GLSL[kind]}}`;
+}
+/** Gives a filter a color, [hue 0-360, strength 0-1], or its own one back. Anything unusable counts as its own. */
+function setTone(f, t) {
+  t = Array.isArray(t) && t.length === 2 && t.every(Number.isFinite) ? [((t[0] % 360) + 360) % 360, Math.min(1, Math.max(0, t[1]))] : null;
+  f.tone = t; f.p32 ??= new Float32Array(32); f.p32.set(t ? [1, (t[0] - (f.wheel.kind === "turn" ? f.wheel.own[0] : 0)) / 360, t[1], 0] : [0, 0, 0, 0], 28);
+}
+
 const ALL = [...MODES, ...FX];

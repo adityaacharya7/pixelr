@@ -193,7 +193,7 @@ $("dial").oninput = e => { const v = +e.target.value, h = hwKnobs().find(k => k[
   else if (knob === "strength") st.strength = v; else if (knob === "size") st.sizes[st.fx.id] = v; else st.adj[knob] = v; dirty = true; syncKnob(); };
 $("aReset").onclick = () => { sfx.click(); const h = hwKnobs().find(k => k[0] === knob); if (h) { const o = { [knob]: undefined }; delete pro[knob]; if (h[5] === "exposureMode") { delete pro.iso; delete pro.exposureTime; o.iso = o.exposureTime = undefined; } if (h[5]) o[h[5]] = has(h[5], "continuous") ? "continuous" : undefined; else o[knob] = knob === "zoom" ? Math.min(range("zoom").max, Math.max(range("zoom").min, hw.unit)) : Math.min(range(knob).max, Math.max(range(knob).min, 0)); if (knob === "zoom") { lastHwZoomSent = o.zoom; setZoom(1, true); } camSet(o); }
   else if (knob === "strength") st.strength = st.fx.strength ?? 100; else if (knob === "size") delete st.sizes[st.fx.id]; else st.adj[knob] = S0[knob]; dirty = true; syncKnob(); };
-function showAdj(on) { $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
+function showAdj(on) { $("huebox").hidden = true; $("hueBtn").setAttribute("aria-expanded", false); $("adjbox").hidden = !on; $("fxbox").hidden = on; $("adjust").setAttribute("aria-pressed", on); if (on) buildKnobs(); }
 $("adjust").onclick = () => { sfx.click(); showAdj($("adjbox").hidden); }; $("aDone").onclick = () => { sfx.click(); showAdj(false); refreshThumbs(); };
 function resetProHw() {
   if (!Object.keys(pro).length && !hw.cons.pointsOfInterest) return;
@@ -203,7 +203,7 @@ function resetProHw() {
   if (range("exposureCompensation")) hw.cons.exposureCompensation = Math.max(0, range("exposureCompensation").min);
   camPush();
 }
-$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = f.strength ?? 100; delete st.sizes[f.id]; if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
+$("aAll").onclick = () => { sfx.click(); const f = st.fx; st.adj = { ...S0, ...f.adj }; st.strength = f.strength ?? 100; delete st.sizes[f.id]; wheel.reset(); if (st.mode === "pro" && Object.keys(pro).length) resetProHw(); dirty = true; syncKnob(); };
 
 /* accelerometer-powered pixel horizon level (decoupled from 60-200Hz sensor events via rAF) */
 let horOn = false, horAng = 0, horShown = 999, horLevel = false, horRaf = 0;

@@ -51,12 +51,13 @@ $("findBox").onclose = () => { syncVolumeShutter(); dirty = true; };
 /* ---------- My Presets ---------- */
 function presetNow() {
   const adj = {}; for (const k in S0) if (st.adj[k] !== S0[k]) adj[k] = st.adj[k];
-  return { base: st.fx.base || st.fx.id, adj, strength: st.strength, size: sizeOf(st.fx), shape: st.aspect };
+  return { base: st.fx.base || st.fx.id, adj, strength: st.strength, size: sizeOf(st.fx), shape: st.aspect, tone: st.fx.tone };
 }
 function presetSummary() {
   const p = presetNow(), base = FX_MAP.get(p.base), n = Object.keys(p.adj).length, bits = [base.name];
   if (p.strength !== 100 && base !== FX[0]) bits.push(`${Math.round(p.strength)}% strength`);
   if (base.cols && p.size !== 50) bits.push("your size");
+  if (p.tone) bits.push("your color");
   if (n) bits.push(`${n} adjustment${n > 1 ? "s" : ""}`);
   if (p.shape) bits.push(`${SHAPES[p.shape][0]} shape`);
   return bits;

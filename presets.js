@@ -6,12 +6,14 @@ const presets = (() => {
   const read = () => { try { const l = JSON.parse(localStorage[KEY] || "[]"); return Array.isArray(l) ? l : []; } catch { return []; } };
   function make(r) {
     const base = r && ALL.find(f => f.id === r.base && f.cat !== "Mine"); if (!base || !r.id || !r.name) return null;
-    const { adj, shape, p32, ...look } = base, own = {};
+    const { adj, shape, p32, tone, toneSaved, ...look } = base, own = {};
     for (const k in r.adj || {}) own[k] = clamp(r.adj[k], 50);
-    return { ...look, id: String(r.id), name: String(r.name).slice(0, 24), cat: "Mine", base: base.id, adj: own, strength: clamp(r.strength, 100), size: clamp(r.size, 50), ...(r.shape ? { shape: +r.shape } : {}) };
+    const f = { ...look, id: String(r.id), name: String(r.name).slice(0, 24), cat: "Mine", base: base.id, adj: own, strength: clamp(r.strength, 100), size: clamp(r.size, 50), ...(r.shape ? { shape: +r.shape } : {}) };
+    if (f.wheel) { setTone(f, r.tone); f.toneSaved = f.tone; }
+    return f;
   }
   const list = () => ALL.filter(f => f.cat === "Mine");
-  const write = l => { localStorage[KEY] = JSON.stringify(l.map(({ id, name, base, adj, strength, size, shape }) => ({ id, name, base, adj, strength, size, shape }))); };
+  const write = l => { localStorage[KEY] = JSON.stringify(l.map(({ id, name, base, adj, strength, size, shape, toneSaved }) => ({ id, name, base, adj, strength, size, shape, ...(toneSaved ? { tone: toneSaved } : {}) }))); };
   for (const r of read()) { const f = make(r); if (f && !ALL.some(o => o.id === f.id)) ALL.push(f); }
   return {
     list,
