@@ -2,7 +2,7 @@
 /* Camera hardware, zoom, tap to focus, composition grids and the adjust panel. Loaded after app.js. */
 
 /* ---------- hardware controls, only where the phone's browser offers them ---------- */
-const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1, zMin: 1, zMax: 1 };
+const hw = { track: null, caps: {}, cons: {}, busy: false, again: false, zoom: 1, unit: 1, zMin: 1, zMax: 1, tele: false };
 async function camPush() { if (!hw.track) return false; if (hw.busy) { hw.again = true; return true; } hw.busy = true; let ok = true;
   do { hw.again = false; const t = hw.track, want = { ...hw.cons }; if (!t) break; // closed while this was waiting
     const cons = { ...baseConstraints(), ...(Object.keys(want).length ? { advanced: [want] } : {}) };
@@ -24,6 +24,7 @@ function camReady(track) { hw.track = track; hw.caps = track?.getCapabilities?.(
   hw.unit = !z ? 1 : z.min >= 10 ? z.min : (z.min === 1 && s.zoom > 1.2 && s.zoom <= 2.5) ? s.zoom : 1;
   hw.zMin = z ? z.min / hw.unit : 1;
   hw.zMax = z ? z.max / hw.unit : 1;
+  hw.tele = nat.on && (nat.info.lenses || []).some(r => r >= 1.8);
   st.meter = 1;
   if (z) hw.cons.zoom = Math.min(z.max, Math.max(z.min, hw.unit));
   if (has("focusMode", "continuous")) hw.cons.focusMode = "continuous";
@@ -35,7 +36,7 @@ function camReady(track) { hw.track = track; hw.caps = track?.getCapabilities?.(
    across [hw.zMin, hw.zMax] with zero digital overlap, and seamlessly adds digital crop beyond hw.zMax. */
 const hasHwZoom = () => st.screen === "camera" && !!range("zoom") && hw.zMax > hw.zMin;
 const wide = () => st.screen === "camera" && hw.zMin < .95 ? hw.zMin : 0;
-const zMin = () => wide() || 1, zMax = () => st.screen === "camera" ? Math.max(10, Math.min(20, Math.round(hw.zMax))) : 10;
+const zMin = () => nat.widest?.() || wide() || 1, zMax = () => st.screen !== "camera" ? 10 : hw.tele ? 30 : Math.max(10, Math.min(20, Math.round(hw.zMax))); // a telephoto still has detail to enlarge where the main lens has none; Safari stops its lens at 10
 const digital = () => Math.max(1, st.zoom / (st.screen === "camera" ? hw.zoom : 1));
 let zoomRun = 0, lastHwZoomSent = 0, lensT = 0, lensSentAt = 0, lensRaw = 1;
 // zooming in is shown digitally at once and the lens follows when the fingers settle; zooming out past the lens needs the lens now
@@ -80,7 +81,7 @@ function zoomTo(v) {
 }
 $("zoom").onclick = () => {
   const base = [...(wide() ? [wide()] : []), 1, 2, 3, 5];
-  if (hasHwZoom() && hw.zMax >= 9.5) base.push(10);
+  if (hw.tele || hasHwZoom() && hw.zMax >= 9.5) base.push(10); if (hw.tele) base.push(20);
   const next = base.find(v => v > st.zoom + .05) ?? base[0];
   sfx.zoom(next > st.zoom); zoomTo(next);
 };

@@ -464,7 +464,9 @@ async function openCamera(device) {
     $("torch").hidden = !hasHwTorch && !useScreenFlash;
     $("torch").setAttribute("aria-label", useScreenFlash ? "Screen flash" : "Flashlight");
     $("torch").setAttribute("aria-pressed", useScreenFlash ? st.screenFlash : false);
-    const cams = nat.on ? nat.cameras : (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput").length; $("flip").style.visibility = cams > 1 ? "" : "hidden";
+    const cams = nat.on ? nat.cameras : (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput").length; $("flip").style.visibility = cams > 1 ? "" : "hidden"; if (mine !== token) return;
+    // Safari opens the camera that switches lenses by itself but doesn't say which lenses it has. Only iPhones with a telephoto list this many cameras
+    if (iOS && !nat.on && st.facing === "environment" && range("zoom") && cams >= 6) hw.tele = true;
     if (st.mode === "video") startMic();
   } catch (e) { if (mine !== token) return; clearSource(); toast("");
     noCam(e.name === "NotAllowedError" ? "Pixelr needs your camera. Allow it for this site in your browser settings, then try again." : e.name === "NotFoundError" ? "No camera found. You can still open a pix or video." : "The camera is busy. Close other apps using it, then try again."); }
@@ -1123,7 +1125,7 @@ function syncSettingsUI() {
   document.querySelectorAll("#setFrame button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
   syncVidSpecUI();
   const bi = window.PIXELR_BUILD || { version: "1.0.0", build: 0, sha: "dev" };
-  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps${nat.rate.steady >= 0 ? ` · OIS ${nat.rate.steady ? "on" : "off"}` : ""}${st.mode === "video" && st.eis ? ` · EIS ${nat.rate.eis ? "on" : "off"}` : ""}${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
+  $("setVer").textContent = `v${bi.version}${bi.build ? ` · Build #${bi.build}` : ""} · ${nativeApp ? "Android APK" : "Web / PWA"}${nat.on && nat.info.lenses?.length ? ` · Rear lenses ${nat.info.lenses.map(r => +r + "×").join(" ")}` : ""}${nat.on && nat.rate ? ` · Native camera ${nat.rate.drawn} fps${nat.rate.steady >= 0 ? ` · OIS ${nat.rate.steady ? "on" : "off"}` : ""}${st.mode === "video" && st.eis ? ` · EIS ${nat.rate.eis ? "on" : "off"}` : ""}${nat.fault ? ` (${nat.fault})` : ""}` : ""}`;
   $("setReset").textContent = "Reset all settings";
 }
 $("setBtn").onclick = () => {
@@ -1286,7 +1288,8 @@ const CHANGELOG = [
       ["Color wheel:", "Give 15 filters any color you like, such as a pink terminal, blue night vision or green synthwave. Pick one and tap the small wheel on the picture."],
       ["Remembered:", "Each filter keeps its color, and your presets save it too. Reset brings back the original."],
       ["Pixel art filter:", "In Retro: clean areas of color with dark outlines, like a scene from an old adventure game. Change Size in Adjust for bigger or smaller pixels."],
-      ["Night terminal filter:", "In Letters: your scene drawn in glowing text on black, with strokes that follow the edges. Best with sunsets, neon and city lights."]
+      ["Night terminal filter:", "In Letters: your scene drawn in glowing text on black, with strokes that follow the edges. Best with sunsets, neon and city lights."],
+      ["Telephoto cameras:", "Phones with a telephoto now zoom to 30×. On Android, Pixelr also finds telephotos that the phone lists as a separate camera. Settings shows which rear lenses your phone offers, while the rear camera is open."]
     ]
   },
   {

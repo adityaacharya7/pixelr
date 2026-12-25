@@ -10,6 +10,7 @@ import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
@@ -24,6 +25,7 @@ import android.util.Base64;
 import android.util.Log;
 import android.util.Range;
 import android.util.Size;
+import android.util.SizeF;
 import android.view.Surface;
 import android.view.ViewGroup;
 
@@ -70,6 +72,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -103,6 +106,8 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     /** What automatic exposure last chose: ISO, and shutter time in 100 microsecond steps. 0 is unknown. */
     private volatile int autoIso;
     private volatile double autoTime;
+    /** What zoom the open camera shows when it isn't zoomed in itself: 1, or 3 for a separate 3x telephoto. */
+    private float base = 1;
     private MediaRecorder recorder;
     private Surface recorderSurface;
     private File recording;
@@ -210,19 +215,61 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         try { return Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE); } catch (RuntimeException e) { Log.w(TAG, "sensor", e); return null; }
     }
 
+    /** The rear cameras of this phone, seen from the main one. */
+    private static final class Rear {
+        /** Every lens found, for the settings page. */
+        final java.util.TreeSet<Float> all = new java.util.TreeSet<>();
+        /** A telephoto the main camera doesn't switch to by itself, or null, and how close it looks. */
+        CameraInfo tele; float at;
+    }
+
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private Rear rear(List<CameraInfo> infos) {
+        Rear out = new Rear();
+        try {
+            List<CameraInfo> main = CameraSelector.DEFAULT_BACK_CAMERA.filter(infos);
+            if (main.isEmpty()) return out;
+            CameraManager m = (CameraManager) getContext().getSystemService(android.content.Context.CAMERA_SERVICE);
+            String mainId = Camera2CameraInfo.from(main.get(0)).getCameraId();
+            CameraCharacteristics mainIs = m.getCameraCharacteristics(mainId);
+            List<Float> inside = new ArrayList<>(), separate = new ArrayList<>(); List<CameraInfo> others = new ArrayList<>();
+            out.all.add(1f);
+            if (Build.VERSION.SDK_INT >= 28) for (String id : mainIs.getPhysicalCameraIds()) inside.add(closeness(m.getCameraCharacteristics(id), mainIs));
+            for (CameraInfo i : infos) {
+                if (i.getLensFacing() != CameraSelector.LENS_FACING_BACK) continue;
+                String id = Camera2CameraInfo.from(i).getCameraId();
+                if (!id.equals(mainId)) { others.add(i); separate.add(closeness(m.getCameraCharacteristics(id), mainIs)); }
+            }
+            float[] a = new float[separate.size()], b = new float[inside.size()];
+            for (int i = 0; i < a.length; i++) { a[i] = separate.get(i); if (a[i] > 0) out.all.add(Math.round(a[i] * 10) / 10f); }
+            for (int i = 0; i < b.length; i++) { b[i] = inside.get(i); if (b[i] > 0) out.all.add(Math.round(b[i] * 10) / 10f); }
+            int t = Lenses.telephoto(a, b);
+            if (t >= 0) { out.tele = others.get(t); out.at = a[t]; }
+        } catch (Exception e) { Log.w(TAG, "lenses", e); }
+        return out;
+    }
+
+    private static float closeness(CameraCharacteristics c, CameraCharacteristics main) {
+        float[] f = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS), g = main.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        SizeF s = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE), z = main.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        if (f == null || g == null || s == null || z == null || f.length == 0 || g.length == 0) return 0;
+        return Lenses.ratio(f[0], (float) Math.hypot(s.getWidth(), s.getHeight()), g[0], (float) Math.hypot(z.getWidth(), z.getHeight()));
+    }
+
     /** Set on the use cases themselves, so changing the manual controls later doesn't drop it. Android advises against forcing both kinds: with eis on, the lens is left to the phone, unless the person turned it off. */
     @OptIn(markerClass = ExperimentalCamera2Interop.class)
     private void steady(Preview.Builder preview, ImageCapture.Builder photo, boolean ois, boolean wantOis, int eis, Rect sensor) {
+        final float from = base;
         int lens = wantOis ? CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON : CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF;
         if (ois && photo != null) new Camera2Interop.Extender<>(photo).setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
         Camera2Interop.Extender<Preview> x = new Camera2Interop.Extender<>(preview);
         if (eis > 0) x.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eis);
         if (ois && (eis == 0 || !wantOis)) x.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, lens);
         x.setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback() {
-                @Override public void onCaptureStarted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, long time, long frame) { engine.lensAsked(time, zoomIn(q.get(CaptureRequest.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? q.get(CaptureRequest.CONTROL_ZOOM_RATIO) : null, sensor)); }
+                @Override public void onCaptureStarted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, long time, long frame) { engine.lensAsked(time, from * zoomIn(q.get(CaptureRequest.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? q.get(CaptureRequest.CONTROL_ZOOM_RATIO) : null, sensor)); }
                 @Override public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest q, @NonNull TotalCaptureResult r) {
                     Long time = r.get(CaptureResult.SENSOR_TIMESTAMP);
-                    if (time != null) engine.lensWas(time, zoomIn(r.get(CaptureResult.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? r.get(CaptureResult.CONTROL_ZOOM_RATIO) : null, sensor));
+                    if (time != null) engine.lensWas(time, from * zoomIn(r.get(CaptureResult.SCALER_CROP_REGION), Build.VERSION.SDK_INT >= 30 ? r.get(CaptureResult.CONTROL_ZOOM_RATIO) : null, sensor));
                     Integer ae = r.get(CaptureResult.CONTROL_AE_MODE), iso = r.get(CaptureResult.SENSOR_SENSITIVITY), more = Build.VERSION.SDK_INT >= 24 ? r.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) : null;
                     Long took = r.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                     if (ae != null && ae != CameraMetadata.CONTROL_AE_MODE_OFF && iso != null && took != null) { autoIso = more == null ? iso : Math.round(iso * more / 100f); autoTime = took / 100000.0; }
@@ -243,6 +290,10 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         List<CameraInfo> infos = provider.getAvailableCameraInfos(), found = selector.filter(infos);
         if (found.isEmpty() && !infos.isEmpty()) { front = !front; selector = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA; found = selector.filter(infos); }
         if (found.isEmpty()) { call.reject("No camera", "NotFoundError"); return; }
+        final CameraInfo main = found.get(0);
+        final Rear rear = front ? new Rear() : rear(infos);
+        base = 1;
+        if (rear.tele != null && Boolean.TRUE.equals(call.getBoolean("tele", false))) { base = rear.at; selector = rear.tele.getCameraSelector(); found = java.util.Collections.singletonList(rear.tele); }
         Range<Integer> range = pick(found.get(0).getSupportedFrameRateRanges(), fps), top = pick(found.get(0).getSupportedFrameRateRanges(), 60);
         int turn = turn();
         Preview.Builder b = new Preview.Builder().setResolutionSelector(size(w, h)).setTargetRotation(turn);
@@ -253,7 +304,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         final int eis = videoSteadying(found.get(0));
         final boolean ois = hasSteadyLens(found.get(0));
         steady(b, stillBuilder, ois, !Boolean.FALSE.equals(call.getBoolean("ois", true)), video && Boolean.TRUE.equals(call.getBoolean("steady", false)) ? eis : 0, sensor(found.get(0)));
-        engine.lensReset();
+        engine.lensReset(base);
         Preview preview = b.build();
         engine.paceTo = fps < 30 && range != null && range.getUpper() > fps + 1 ? fps : 0;
         final boolean isFront = front, both = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos).size() > 0 && CameraSelector.DEFAULT_BACK_CAMERA.filter(infos).size() > 0;
@@ -265,6 +316,11 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             ui.post(() -> {
                 if (mine != session || camera == null) { call.reject("superseded", "Superseded"); return; }
                 JSObject o = describe(request.getResolution(), isFront);
+                // the zoom range is the whole phone's, whichever of its lenses is open
+                ZoomState wide = main.getZoomState().getValue(), far = rear.tele == null ? null : rear.tele.getZoomState().getValue();
+                if (wide != null) { o.put("zoomMin", wide.getMinZoomRatio()); o.put("zoomMax", Math.max(wide.getMaxZoomRatio(), far == null ? 0 : rear.at * far.getMaxZoomRatio())); }
+                if (rear.tele != null) o.put("teleAt", rear.at);
+                JSArray lenses = new JSArray(); for (float r : rear.all) lenses.put(String.valueOf(r)); o.put("lenses", lenses);
                 o.put("fps", range == null ? 30 : Math.min(fps, range.getUpper())); o.put("maxFps", top == null ? 30 : top.getUpper()); o.put("cameras", both ? 2 : 1); o.put("eis", eis > 0); o.put("ois", ois);
                 // the settings are for the whole phone, so they need to know about the camera that isn't open too
                 List<CameraInfo> fronts = CameraSelector.DEFAULT_FRONT_CAMERA.filter(infos), rears = CameraSelector.DEFAULT_BACK_CAMERA.filter(infos);
@@ -374,9 +430,12 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
                 }
                 Runnable done = () -> {
                     ZoomState z = c.getCameraInfo().getZoomState().getValue();
-                    JSObject o = new JSObject(); if (z != null) o.put("zoom", z.getZoomRatio()); call.resolve(o);
+                    JSObject o = new JSObject(); if (z != null) o.put("zoom", z.getZoomRatio() * base); call.resolve(o);
                 };
-                if (d.has("zoom")) c.getCameraControl().setZoomRatio((float) d.getDouble("zoom"));
+                if (d.has("zoom")) {
+                    ZoomState z = c.getCameraInfo().getZoomState().getValue(); float v = (float) d.getDouble("zoom") / base;
+                    c.getCameraControl().setZoomRatio(z == null ? v : Math.max(z.getMinZoomRatio(), Math.min(z.getMaxZoomRatio(), v)));
+                }
                 done.run(); // the engine sees for itself when the lens gets there, so the next step needn't wait
             } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
         });
@@ -468,7 +527,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             if (camera == null) { call.reject("camera closed"); return; }
             if (stills == null || Boolean.TRUE.equals(call.getBoolean("live", false))) { finish(call, s, null); return; }
             stills.setTargetRotation(turn());
-            ZoomState z = camera.getCameraInfo().getZoomState().getValue(); if (z != null) s.lens = z.getZoomRatio();
+            ZoomState z = camera.getCameraInfo().getZoomState().getValue(); if (z != null) s.lens = z.getZoomRatio() * base;
             AtomicBoolean once = new AtomicBoolean();
             // never leave the shutter hanging: use the live frame if the still doesn't come
             ui.postDelayed(() -> { if (once.compareAndSet(false, true)) { Log.w(TAG, "still timed out"); finish(call, s, null); } }, 4000);

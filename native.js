@@ -5,7 +5,7 @@
 const nat = (() => {
   const P = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.NativeCamera : null;
   const proxy = document.createElement("canvas"), pcx = proxy.getContext("2d");
-  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, eisOk: true, maxFps: 60, cameras: 2, open: async () => null };
+  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, eisOk: true, teleOk: true, maxFps: 60, cameras: 2, open: async () => null };
   if (!P) return N;
   const shutters = [];
   let listening = false, firstFrame = null, lastSpec = "", cfg = "", slack = 0, sentCtl = {}, facing = "user", thumbsAt = 0;
@@ -84,11 +84,18 @@ const nat = (() => {
     P.addListener("recordError", () => { if (rec?.native) { rec.failed = true; rec.stop(); } });
   }
 
-  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois });
+  // some phones list their telephoto as a camera of its own. It takes over once the zoom gets that far, but never in the middle of a shot
+  let onTele = false;
+  const tele = () => { const at = N.info.teleAt; if (!at || !N.teleOk || facing !== "environment") return onTele = false;
+    if (snapping || st.trail || skyShooting) return onTele; return onTele = st.zoom >= at * (onTele ? .97 : 1); };
+  // while a video records on the telephoto, that lens stays, so the zoom can't go wider than it
+  N.widest = () => onTele && N.on && rec ? N.info.teleAt || 0 : 0;
+  const wants = c => ({ facing, video: st.mode === "video", width: c.width?.ideal, height: c.height?.ideal, fps: Math.round(c.frameRate?.ideal || 60), steady: st.mode === "video" && st.eis && N.eisOk, ois: st.ois, tele: tele() });
   // a phone that can't start its camera with steadying on still gets a camera
   async function start(want) {
     try { await begin(want); }
     catch (e) {
+      if (want.tele && N.on && !/superseded/i.test(e.message)) { console.warn(e); N.teleOk = onTele = false; return start({ ...want, tele: false }); }
       if (!want.steady || !N.on || /superseded/i.test(e.message) || e.code === "NotAllowedError" || e.code === "NotFoundError") throw e;
       console.warn(e); N.eisOk = false; toast("Steady video doesn't work on this camera, so it's off.", 3200); await begin({ ...want, steady: false });
     }

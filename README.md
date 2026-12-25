@@ -17,6 +17,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **Astro Mode:** Timed long exposures (10 s to 10 min) with focus at infinity, manual ISO and shutter where available, frame stacking, star trails and a red screen.
 - **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
+- **Telephoto Zoom:** Up to 30× on phones with a telephoto, including Android phones that list it as a separate camera.
 - **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).
 - **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
 - **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.

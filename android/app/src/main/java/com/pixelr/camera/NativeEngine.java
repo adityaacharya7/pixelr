@@ -138,7 +138,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     private long frameTime;
 
     /** For a newly opened camera. What was learned about its delay is kept, and corrected if this one differs. */
-    synchronized void lensReset() { java.util.Arrays.fill(zoomTime, 0); zoomNext = 0; lastZoom = 1; oddSince = 0; }
+    synchronized void lensReset(float zoom) { java.util.Arrays.fill(zoomTime, 0); zoomNext = 0; lastZoom = zoom; oddSince = 0; }
 
     private static boolean same(float a, float b) { return Math.abs(a - b) <= .01f * b; }
     private int before(int i, int k) { return (i - k + KEPT) % KEPT; }
