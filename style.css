@@ -356,8 +356,8 @@ body.raw-cam #view {
 #top .slot {
   background: rgba(24, 29, 36, 0.92);
 }
-#top .slot[aria-pressed="true"],
-#top #menuBtn[aria-expanded="true"] {
+:is(#top, #pad) .slot[aria-pressed="true"],
+:is(#top, #pad) #menuBtn[aria-expanded="true"] {
   background: var(--amber);
   color: var(--amber-ink);
   box-shadow:
@@ -1964,6 +1964,144 @@ body:not([data-screen="camera"]) #brand,
 #updMb {
   font-size: 13px;
   color: var(--ink-dim);
+}
+
+/* ---------- Your own button places ---------- */
+#pad {
+  position: fixed;
+  inset: 0;
+  z-index: 3; /* above the panel, whose bottom bar can hold some of the buttons */
+  pointer-events: none;
+}
+#pad > button {
+  margin: 0;
+  pointer-events: auto;
+}
+#pad > [data-z="stage"].slot:not([aria-pressed="true"], [aria-expanded="true"]) {
+  background: rgba(24, 29, 36, 0.92);
+}
+#pad :is(#favBtn, #rndBtn, #zoom) svg {
+  width: 17px;
+  height: 17px;
+}
+#pad > .under {
+  visibility: hidden !important;
+}
+.lay-on #actions,
+.lay-edit #actions {
+  min-height: 84px;
+}
+.lay-nobar:not(.lay-edit) #actions {
+  min-height: 0;
+  padding: 0;
+}
+.lay-edit :is(#pad, #top .slot, #stageBar, #actions > *) {
+  visibility: hidden !important;
+}
+/* shown for a moment, unseen, to find out how much room they need */
+.lay-measure :is(#vidSpec, #tex, #shotChip) {
+  display: inline-flex !important;
+  visibility: hidden !important;
+  animation: none !important;
+}
+#layBox {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+  color: var(--ink);
+  touch-action: none;
+}
+#layBox::backdrop {
+  background: rgba(8, 10, 14, 0.5);
+}
+.lay-grid {
+  position: absolute;
+  background-image:
+    linear-gradient(to right, rgba(245, 197, 66, 0.3) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 197, 66, 0.3) 1px, transparent 1px);
+  background-size: var(--px) var(--py);
+  box-shadow: inset 0 0 0 1px rgba(245, 197, 66, 0.55);
+}
+#layTaken div {
+  display: grid;
+  place-items: center;
+  outline: 1px dashed var(--ink-dim);
+  background: rgba(13, 16, 20, 0.7);
+  color: var(--ink-dim);
+  font-size: 11.5px;
+}
+.lay-item {
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+}
+.lay-item > * {
+  pointer-events: none;
+}
+.lay-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lay-item.held {
+  z-index: 2;
+  cursor: grabbing;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.7));
+}
+.lay-item:focus-visible {
+  outline: 2px solid var(--amber);
+}
+.lay-shutter {
+  padding: 8px;
+  background: var(--well-shade);
+}
+.lay-shutter span {
+  display: block;
+  height: 100%;
+  background: #f2f5f7;
+  box-shadow:
+    inset 3px 3px #ffffff,
+    inset -4px -4px #9ca6b2;
+}
+#layDrop {
+  background: rgba(245, 197, 66, 0.35);
+  box-shadow: inset 0 0 0 2px var(--amber);
+  pointer-events: none;
+}
+#layTools {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--chassis);
+  text-align: center;
+}
+#layTools > * {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+#layTools h2 {
+  font-family: var(--font-px);
+  font-size: 15px;
+  color: var(--amber);
+  outline: none;
+}
+#laySay {
+  min-height: 1.4em;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+#layTools .big {
+  padding-inline: 8px;
 }
 
 /* ---------- Responsive: compact phones, landscape handhelds, desktop ---------- */

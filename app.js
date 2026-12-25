@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("updBox").open || $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -489,7 +489,7 @@ $("timer").onclick = () => { st.timer = TIMERS[(TIMERS.indexOf(st.timer) + 1) % 
 async function startMic() {
   if (st.mode !== "video" || st.screen !== "camera" || mic) return;
   try {
-    const m = nat.on ? await nat.mic() : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+    const m = nat.ok ? await nat.mic() : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
     if (mic || st.mode !== "video" || st.screen !== "camera") return m.getTracks().forEach(t => t.stop());
     mic = m;
   } catch {
@@ -1047,6 +1047,7 @@ addEventListener("pixelr:volume", () => {
 });
 window.__pixelrBack = () => {
   if ($("updBox").open) return updater.back();
+  if ($("layBox").open) { layout.shut(); return true; }
   for (const id of ["findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
@@ -1220,12 +1221,12 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "layout", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }); syncAstro();
-  st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
+  layout.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
@@ -1260,7 +1261,9 @@ const CHANGELOG = [
     label: "v1.0.25",
     items: [
       ["Updates inside the app:", "On Android, Pixelr now finds, downloads and installs its own updates. No more browser, and nothing left in your Downloads folder."],
-      ["Checked before installing:", "Every update is checked to be complete and really from Pixelr. Your pix and settings stay where they are."]
+      ["Checked before installing:", "Every update is checked to be complete and really from Pixelr. Your pix and settings stay where they are."],
+      ["Move your buttons:", "Settings > Move buttons lets you drag the shutter and every other camera button to where your thumb wants it, on a grid. Reset puts them back."],
+      ["Camera controls no longer get stuck:", "Zoom, focus and manual settings could stop responding after the camera closed at the wrong moment. Videos started right as the camera opens now always use the phone's microphone."]
     ]
   },
   {
