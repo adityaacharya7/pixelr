@@ -12,7 +12,7 @@ const TAGS = {
   "pink purple magenta": "d_pink pastel f_purple mv_neondemon mv_mandy mv_budapest mv_euphoria mv_cyberpunk synth",
   "red": "ruby f_redscale mv_godforgives mv_moodforlove mv_hero mv_sincity mv_mandy mv_akira",
   "soft bright dreamy glow": "dreamy pastel mv_midsommar mv_euphoria f_slide100 f_portrait160",
-  "minecraft blocks pixel": "craft painting build pocket bit8 bit16",
+  "minecraft blocks pixel": "craft painting build pocket bit8 bit16 pixart", "game cartoon anime drawing outline comic": "pixart",
   "vhs tape video camera": "vhs d_minidv d_handheld super8", "seven": "mv_se7en", "kodak fuji": "f_gold f_portrait400 f_velvet f_ultra f_cine800",
   "skin face selfie people portrait": "m_portrait f_portrait160 f_portrait400 f_portrait800 d_mirror"
 };

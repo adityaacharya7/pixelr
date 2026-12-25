@@ -103,6 +103,13 @@ const FX = [
   { id: "bit8", name: "8-bit console", cat: "Retro", snap: "cell", cols: [50, 120, 220], code: pick(NES) + `vec3 fx(vec2 p){${CELL}return pick(K(m)+(bayer(c)-.5)*.16);}` },
   { id: "bit16", name: "16-bit console", cat: "Retro", snap: "cell", cols: [60, 150, 260], code: `vec3 fx(vec2 p){${CELL}vec3 k=K(m);k=mix(vec3(L(k)),k,1.25);
     return clamp(floor(k*7.+bayer(c))/7.,0.,1.);}` },
+  // drawn like an old adventure game: flat areas (the calmest of four corners around each cell), dots only where light turns to shadow, and a dark line on the shaded side of every edge
+  { id: "pixart", name: "Pixel art", cat: "Retro", snap: "cell", cols: [90, 170, 280], code: `vec3 fx(vec2 p){${CELL}float w=C.x;vec3 k=vec3(0);float mv=9.;
+    for(int j=0;j<4;j++){vec2 d=vec2(j%2==0?-1.:1.,j<2?-1.:1.)*w;vec3 a=vec3(0),b=vec3(0);for(int i=0;i<4;i++){vec3 s=S(m+d*vec2(i%2,i/2)*1.3,w*1.3);a+=s;b+=s*s;}a*=.25;b=b*.25-a*a;float v=b.r+b.g+b.b;if(v<mv){mv=v;k=a;}}
+    vec3 e=S(m-vec2(w,0),w),f=S(m+vec2(w,0),w),g=S(m-vec2(0,w),w),h=S(m+vec2(0,w),w);float edge=length(f-e)+length(h-g),dark=dot(e+f+g+h,vec3(.0748,.1467,.0285))-L(S(m,w));
+    float l=L(k);k=max(mix(vec3(l),k,1.45),0.);l=max(l,.004);float t=smoothstep(0.,1.,l)*.45+l*.55,q5=t*6.,b5=floor(q5)+step(bayer(c),(q5<1.?smoothstep(.5,.95,q5):smoothstep(.28,.72,fract(q5))));float n=(b5+.35)/6.6;
+    k*=n/l;k=mix(k,vec3(n),max(0.,max(k.r,max(k.g,k.b))-1.)*.6);k=mix(k,k*vec3(.80,.78,1.12)+vec3(.035,.03,.10),smoothstep(.5,.05,n));k*=mix(vec3(1),vec3(1.05,1.,.92),smoothstep(.5,.9,n));
+    float line=smoothstep(.30,.46,edge/(.55+.75*l))*step(.004,dark);return mix(k,k*.16+vec3(.03,.025,.07),line*.92);}` },
   { id: "c64", name: "Home computer", cat: "Retro", snap: "cell", cols: [50, 130, 220], code: pick(C64) + `vec3 fx(vec2 p){${CELL}return pick(K(m)*1.05+(bayer(c)-.5)*.24);}` },
   { id: "cga", name: "Office PC", cat: "Retro", snap: "cell", cols: [50, 130, 220], code: pick("000000 55ffff ff55ff ffffff") + `vec3 fx(vec2 p){${CELL}vec3 k=K(m);k=mix(vec3(L(k)),k,.8)*1.15;return pick(k+(bayer(c)-.5)*.5);}` },
   { id: "mac", name: "1-bit screen", cat: "Retro", snap: "cell", cols: [80, 180, 300], code: `vec3 fx(vec2 p){${CELL}return mix(vec3(.10,.11,.12),vec3(.93,.94,.90),step(bayer(c),L(K(m))*1.02));}` },
