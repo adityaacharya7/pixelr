@@ -228,6 +228,11 @@
     </section>
     <div class="set-foot">
       <button type="button" class="big plain" id="setReset">Reset all settings</button>
+      <div class="row">
+        <button type="button" class="big plain" data-legal="terms.html">Terms</button>
+        <button type="button" class="big plain" data-legal="privacy.html">Privacy policy</button>
+      </div>
+      <p class="set-love">Made with love <span role="img" aria-label="heart">❤️</span> by Aditya Acharya</p>
     </div>
   </div>
 </dialog>
@@ -238,6 +243,10 @@
   </div>
   <div id="wnBody"></div>
   <button type="button" class="big go" id="wnClose">Got it</button>
+</dialog>
+<dialog id="legalBox" aria-label="Terms and privacy">
+  <header><button class="slot" id="legalClose" data-i="close" aria-label="Close"></button></header>
+  <div id="legalBody" class="legal" tabindex="0"></div>
 </dialog>
 <dialog id="layBox" aria-labelledby="layTitle">
   <div id="layStage" class="lay-grid"></div><div id="layBar" class="lay-grid"></div><div id="layTaken" aria-hidden="true"></div>

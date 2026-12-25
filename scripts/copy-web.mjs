@@ -6,6 +6,8 @@ const out = path.join(root, "www");
 
 const files = [
   "index.html",
+  "terms.html",
+  "privacy.html",
   "style.css",
   "effects.js",
   "looks.js",

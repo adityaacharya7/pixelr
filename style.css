@@ -1784,6 +1784,115 @@ body:not([data-screen="camera"]) #brand,
   padding-top: 2px;
 }
 
+.set-foot {
+  display: grid;
+  gap: 12px;
+}
+.set-love {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+/* ---------- Terms and privacy: in the app, and as pages of their own ---------- */
+#legalBox {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: var(--chassis);
+  color: var(--ink);
+}
+#legalBox[open] {
+  display: flex;
+  flex-direction: column;
+}
+#legalBox header {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: max(12px, env(safe-area-inset-top)) 14px 8px;
+}
+#legalBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  padding: 0 max(18px, calc(50% - 302px)) max(32px, env(safe-area-inset-bottom));
+}
+.legal {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.legal h1 {
+  margin: 0 0 6px;
+  font-family: var(--font-px);
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--amber);
+}
+.legal h2 {
+  margin: 28px 0 6px;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.legal p,
+.legal ul {
+  margin: 0 0 12px;
+}
+.legal ul {
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+.legal li::marker,
+.legal a,
+.page a {
+  color: var(--amber);
+}
+.legal .legal-date {
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+body.page {
+  display: block;
+  position: static;
+  height: auto;
+  min-height: 100dvh;
+  overflow: auto;
+  touch-action: auto;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: max(18px, env(safe-area-inset-top)) 18px max(32px, env(safe-area-inset-bottom));
+  background: var(--chassis);
+}
+html:has(> .page) {
+  height: auto;
+  overflow: auto;
+  background: var(--chassis);
+}
+.page header {
+  margin-bottom: 24px;
+}
+.page header a {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-px);
+  text-decoration: none;
+}
+.page footer {
+  margin-top: 28px;
+}
+
 /* ---------- What's New Update Dialog ---------- */
 #whatsNew {
   border: 0;

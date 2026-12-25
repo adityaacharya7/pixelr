@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -1051,6 +1051,7 @@ window.__pixelrBack = () => {
   for (const id of ["findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
+  if ($("legalBox").open) { $("legalBox").close(); return true; }
   if ($("settings").open) { $("settings").close(); return true; }
   if ($("texbox").open) { $("texbox").close(); return true; }
   if ($("result").open) { $("result").close(); return true; }
@@ -1216,6 +1217,23 @@ $("updCheck").onclick = async () => {
 $("updGet").onclick = () => { sfx.click(); if (latestApkUrl) openExternal(latestApkUrl); };
 $("updReleases").onclick = () => { sfx.click(); openExternal(REPO_RELEASES_PAGE); };
 $("setWhatsNew").onclick = () => { sfx.click(); $("settings").close(); openWhatsNew(CHANGELOG, null, "Release history"); };
+// The terms and the privacy policy are ordinary pages with their own links; inside the app they open on top of the settings.
+async function openLegal(page) {
+  const box = $("legalBody");
+  try {
+    const r = await fetch(page); if (!r.ok) throw Error(`HTTP ${r.status}`);
+    box.replaceChildren(...new DOMParser().parseFromString(await r.text(), "text/html").querySelector("main").children);
+  } catch (e) { console.warn(e); box.textContent = "This page couldn't be opened. Check your connection and try again."; }
+  if (!$("legalBox").open) $("legalBox").showModal();
+  box.scrollTop = 0; box.focus({ preventScroll: true });
+}
+document.querySelectorAll("[data-legal]").forEach(b => b.onclick = () => { sfx.click(); openLegal(b.dataset.legal); });
+$("legalClose").onclick = () => { sfx.click(); $("legalBox").close(); };
+$("legalBody").onclick = e => {
+  const a = e.target.closest("a"); if (!a) return;
+  e.preventDefault(); const to = a.getAttribute("href");
+  if (/^(terms|privacy)\.html$/.test(to)) openLegal(to); else openExternal(a.href);
+};
 $("setReset").onclick = () => {
   sfx.click();
   const b = $("setReset");
@@ -1263,7 +1281,8 @@ const CHANGELOG = [
       ["Updates inside the app:", "On Android, Pixelr now finds, downloads and installs its own updates. No more browser, and nothing left in your Downloads folder."],
       ["Checked before installing:", "Every update is checked to be complete and really from Pixelr. Your pix and settings stay where they are."],
       ["Move your buttons:", "Settings > Move buttons lets you drag the shutter and every other camera button to where your thumb wants it, on a grid. Reset puts them back."],
-      ["Camera controls no longer get stuck:", "Zoom, focus and manual settings could stop responding after the camera closed at the wrong moment. Videos started right as the camera opens now always use the phone's microphone."]
+      ["Camera controls no longer get stuck:", "Zoom, focus and manual settings could stop responding after the camera closed at the wrong moment. Videos started right as the camera opens now always use the phone's microphone."],
+      ["Terms and privacy policy:", "Both are at the bottom of Settings, in plain words. In short: your pix stay on your device."]
     ]
   },
   {
