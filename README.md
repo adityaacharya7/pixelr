@@ -18,7 +18,8 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
 - **Telephoto Zoom:** Up to 30× on phones with a telephoto, including Android phones that list it as a separate camera.
-- **4 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume recording), and `Pro` (live histogram + hardware/software controls).
+- **5 Camera Modes:** `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume, instant stop, and pix while recording), `Pro` (live histogram + hardware/software controls), and `Astro`.
+- **Turn, Straighten & Crop:** Quarter turns, flip, a straighten slider and a draggable frame for any opened pix, always from the original.
 - **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
 - **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.
 - **Standalone Offline Android APK (Capacitor):**
@@ -31,7 +32,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 ## Install on Android
 
 1. Open **[Releases](https://github.com/adityaacharya7/pixelr/releases/latest)** on your Android phone.
-2. Tap **`pixelr-debug.apk`** to download.
+2. Tap **`pixelr.apk`** to download.
 3. Open the downloaded file to install *(allow "Install unknown apps" if prompted)*.
 
 Or install as a **PWA** on Android or iOS by opening [blockbooth.vercel.app](https://blockbooth.vercel.app) and choosing **Add to Home Screen**.
@@ -54,4 +55,4 @@ npm install
 npm run cap:sync
 ```
 
-Pushing to `main` automatically deploys the web/PWA to Vercel and builds/publishes a fresh `pixelr-debug.apk` to **GitHub Releases** via `.github/workflows/android-apk.yml`.
+Pushing to `main` automatically deploys the web/PWA to Vercel and builds/publishes a fresh `pixelr.apk` to **GitHub Releases** via `.github/workflows/android-apk.yml`.

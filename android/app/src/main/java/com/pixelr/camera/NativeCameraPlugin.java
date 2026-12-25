@@ -584,6 +584,12 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     @PermissionCallback
     private void micAnswered(PluginCall call) { JSObject o = new JSObject(); o.put("granted", getPermissionState("mic") == PermissionState.GRANTED); call.resolve(o); }
 
+    /** Recordings from the last time the app ran are already in the gallery, or were never kept. */
+    @Override
+    public void load() { worker.execute(() -> { File[] old = recordings(getContext()).listFiles(); if (old != null) for (File f : old) f.delete(); new File(getContext().getCacheDir(), "pixelr-recording.mp4").delete(); }); }
+
+    static File recordings(android.content.Context c) { File d = new File(c.getCacheDir(), "recordings"); d.mkdirs(); return d; }
+
     @SuppressWarnings("deprecation")
     private MediaRecorder newRecorder() { return Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(getContext()) : new MediaRecorder(); }
 
@@ -595,7 +601,10 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             MediaRecorder r = null;
             try {
                 if (view == null || recorder != null) throw new IllegalStateException("not ready");
-                recording = new File(getContext().getCacheDir(), "pixelr-recording.mp4");
+                File dir = recordings(getContext()); File[] old = dir.listFiles();
+                // the last ones stay a while, so saving or sharing them doesn't have to send the whole video through the page
+                if (old != null) { java.util.Arrays.sort(old, (a, b) -> Long.compare(b.lastModified(), a.lastModified())); for (int i = 2; i < old.length; i++) old[i].delete(); }
+                recording = new File(dir, "rec-" + System.currentTimeMillis() + ".mp4");
                 r = newRecorder();
                 if (sound) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
                 r.setVideoSource(MediaRecorder.VideoSource.SURFACE);
@@ -643,12 +652,15 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
             try { r.stop(); } catch (RuntimeException e) { problem = e; }
             r.release(); if (recorderSurface != null) { recorderSurface.release(); recorderSurface = null; }
             if (problem != null) { recording.delete(); call.reject("Nothing was recorded"); return; }
-            JSObject o = new JSObject(); o.put("path", "file://" + recording.getAbsolutePath()); o.put("size", recording.length()); call.resolve(o);
+            JSObject o = new JSObject(); o.put("path", "file://" + recording.getAbsolutePath()); o.put("name", recording.getName()); o.put("size", recording.length()); call.resolve(o);
         });
     }
 
     @PluginMethod
-    public void dropRecord(PluginCall call) { worker.execute(() -> { if (recorder == null && recording != null) recording.delete(); call.resolve(); }); }
+    public void dropRecord(PluginCall call) { 
+        String name = call.getString("name");
+        worker.execute(() -> { if (name != null) new File(recordings(getContext()), new File(name).getName()).delete(); call.resolve(); });
+    }
 
     /* ---------- news for the page ---------- */
     @Override

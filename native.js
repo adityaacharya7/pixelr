@@ -5,7 +5,7 @@
 const nat = (() => {
   const P = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.NativeCamera : null;
   const proxy = document.createElement("canvas"), pcx = proxy.getContext("2d");
-  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, eisOk: true, teleOk: true, maxFps: 60, cameras: 2, open: async () => null };
+  const N = { ok: !!P, on: false, live: false, proxy, info: {}, aspect: 0, rate: null, files: new Map(), eisOk: true, teleOk: true, maxFps: 60, cameras: 2, open: async () => null };
   if (!P) return N;
   const shutters = [];
   let listening = false, firstFrame = null, lastSpec = "", cfg = "", slack = 0, sentCtl = {}, facing = "user", thumbsAt = 0;
@@ -177,10 +177,10 @@ const nat = (() => {
     if (+(/Android (\d+)/.exec(navigator.userAgent)?.[1] || 9) >= 7) { r.pause = () => { r.state = "paused"; P.pauseRecord({ pause: true }).catch(console.error); }; r.resume = () => { r.state = "recording"; P.pauseRecord({ pause: false }).catch(console.error); }; }
     r.stop = async () => {
       if (r.state === "inactive") return; r.state = "inactive";
-      try { await r.begun; const { path } = await P.stopRecord();
+      try { await r.begun; const { path, name } = await P.stopRecord(); r.kept = name;
         if (!r.cancelled && !r.failed) { const f = await fetch(window.Capacitor.convertFileSrc(path) + "?t=" + Date.now()); if (!f.ok) throw Error("recording " + f.status); r.ondataavailable({ data: await f.blob() }); }
       } catch (e) { console.error(e); r.failed = true; }
-      P.dropRecord().catch(() => { }); r.onstop();
+      if (r.cancelled || r.failed) P.dropRecord({ name: r.kept }).catch(() => { }); r.onstop();
     };
     return r;
   };

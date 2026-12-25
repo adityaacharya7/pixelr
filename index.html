@@ -90,6 +90,8 @@
     <button class="big go" id="save">Save pix</button>
     <button class="slot lg" id="flip" data-i="flip" aria-label="Switch camera"></button>
     <button class="slot lg" id="recPause" data-i="pause" aria-label="Pause recording" hidden></button>
+    <button class="slot lg" id="recSnap" data-i="camera" aria-label="Take a pix while recording" hidden></button>
+    <button class="slot lg" id="cropBtn" data-i="crop" aria-label="Turn, straighten and crop"></button>
     <button class="slot lg" id="play" data-i="pause" aria-label="Pause"></button>
   </div>
 </section>
@@ -134,6 +136,15 @@
   <p id="saveHint" role="status"></p>
   <div class="row"><button class="big go" id="rSave"></button><button class="big" id="rAlt"></button></div>
   <div class="row"><button class="big plain" id="rBack">Back</button><button class="big plain" id="rDel" hidden>Delete</button></div>
+</dialog>
+<dialog id="cropBox" aria-label="Turn, straighten and crop">
+  <canvas id="cropView"></canvas>
+  <div id="cropTools">
+    <div id="cropTilt"><span>Straighten</span><input type="range" class="sky-range" id="cropAngle" min="-45" max="45" step="0.5" aria-label="Straighten"><output id="cropDeg"></output></div>
+    <div id="cropSides" role="group" aria-label="Shape"></div>
+    <div id="cropTurns"><button type="button" class="slot lg" id="cropLeft" data-i="turnLeft" aria-label="Turn left"></button><button type="button" class="slot lg" id="cropRight" data-i="turnRight" aria-label="Turn right"></button><button type="button" class="slot lg" id="cropFlip" data-i="mirror" aria-label="Flip sideways"></button><span id="cropSize"></span><button type="button" class="slot text" id="cropReset">Reset</button></div>
+    <div class="row"><button type="button" class="big" id="cropCancel">Cancel</button><button type="button" class="big go" id="cropDone" autofocus>Done</button></div>
+  </div>
 </dialog>
 <dialog id="texbox" aria-labelledby="texTitle">
   <h2 id="texTitle">Block textures</h2>
@@ -285,6 +296,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
 </body>
 </html>

@@ -56,15 +56,15 @@ const layout = (() => {
   // puts the buttons where they belong right now: the person's places on a working camera, the normal ones everywhere else
   function apply() {
     const l = all[way()]; if (!l || st.screen !== "camera" || !$("nocam").hidden) return home();
-    if (!homes.size) for (const id of [...IDS, "recPause"]) { const el = $(id), mark = document.createComment(id); el.replaceWith(mark); homes.set(el, mark); pad.append(el); }
+    if (!homes.size) for (const id of [...IDS, "recPause", "recSnap"]) { const el = $(id), mark = document.createComment(id); el.replaceWith(mark); homes.set(el, mark); pad.append(el); }
     if ($("toast").parentNode !== pad) pad.append($("toast")); // messages stay readable above the buttons, and taps go through them
     body.classList.add("lay-on"); body.classList.toggle("lay-nobar", !box.open && IDS.every(id => l[id][0] !== "bar"));
     const g = areas(), map = unpack(g, l) || normal(g), s = $("stage").getBoundingClientRect(); if (!map) return home();
     Object.assign($("toast").style, { left: s.x + 14 + "px", right: innerWidth - s.right + 14 + "px", bottom: innerHeight - s.bottom + 14 + "px" });
     const logo = $("brand").getBoundingClientRect(); let over = false;
     for (const id of IDS) { const el = $(id), r = spot(g, id, map[id]); place(el, r); el.dataset.z = map[id].z; over ||= cross(r, { x: logo.x, y: logo.y, w: logo.width, h: logo.height }); }
-    // pausing takes the place of switching cameras while recording
-    place($("recPause"), spot(g, "flip", map.flip)); $("recPause").dataset.z = map.flip.z; $("brand").style.visibility = over ? "hidden" : ""; menu();
+    // while recording, pausing takes the place of switching cameras, and taking a pix that of opening one
+    place($("recPause"), spot(g, "flip", map.flip)); $("recPause").dataset.z = map.flip.z; place($("recSnap"), spot(g, "pick", map.pick)); $("recSnap").dataset.z = map.pick.z; $("brand").style.visibility = over ? "hidden" : ""; menu();
   }
   // the menu opens in its usual place, so buttons in its way step aside
   function menu() { if (!homes.size) return; const open = !$("camMenu").hidden, m = $("camMenu").getBoundingClientRect(), area = { x: m.x, y: m.y, w: m.width, h: 1e5 }; for (const el of homes.keys()) { const r = el.getBoundingClientRect(); el.classList.toggle("under", open && el.dataset.z === "stage" && cross({ x: r.x, y: r.y, w: r.width, h: r.height }, area)); } }

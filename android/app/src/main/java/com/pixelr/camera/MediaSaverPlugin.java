@@ -90,6 +90,8 @@ public class MediaSaverPlugin extends Plugin {
         if (getPermissionState("storage") == PermissionState.GRANTED) {
             if ("finishUpload".equals(call.getMethodName())) {
                 finishUpload(call);
+            } else if ("fromRecording".equals(call.getMethodName())) {
+                fromRecording(call);
             } else {
                 saveMedia(call);
             }
@@ -243,6 +245,25 @@ public class MediaSaverPlugin extends Plugin {
             } catch (Exception e) {
                 call.reject("Failed to open share sheet: " + e.getMessage(), e);
             }
+        });
+    }
+
+    /** Saves or shares a video the camera has just recorded, straight from its file. recording is only a name; it can't point anywhere else. */
+    @PluginMethod
+    public void fromRecording(PluginCall call) {
+        String name = call.getString("recording"), filename = call.getString("filename"), mimeType = call.getString("mimeType", "video/mp4");
+        boolean share = "share".equals(call.getString("action"));
+        if (name == null || filename == null) { call.reject("Missing file name"); return; }
+        if (!share && needsLegacyStoragePermission()) { requestPermissionForAlias("storage", call, "storagePermsCallback"); return; }
+        File from = new File(NativeCameraPlugin.recordings(getContext()), new File(name).getName());
+        io.execute(() -> {
+            try (InputStream in = new FileInputStream(from)) {
+                if (share) {
+                    File to = prepareShareFile(filename);
+                    try (OutputStream out = new FileOutputStream(to)) { copyStream(in, out); }
+                    openShareChooser(to, mimeType, call);
+                } else { writeToGallery(in, filename, mimeType); call.resolve(); }
+            } catch (Exception e) { call.reject("Recording not available: " + e.getMessage(), e); }
         });
     }
 

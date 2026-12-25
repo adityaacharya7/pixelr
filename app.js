@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -40,6 +40,11 @@ function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
 /* ---------- pixel icons ---------- */
 const ICONS = {
+  camera: "........./..###..../#########/#...#...#/#..#.#..#/#..#.#..#/#...#...#/#########/.........",
+  crop: ".#......./.#......./########./.#.....#./.#.....#./.#.....#./.########/.......#./.......#.",
+  turnLeft: "..#....../.##....../######.../.##...##./..#....##/.......##/.......##/......##./..#####..",
+  turnRight: "......#../......##./...######/.##...##./##....#../##......./##......./.##....../..#####..",
+  mirror: "....#..../..#.#.#../.##.#.##./###...###/###.#.###/###...###/.##.#.##./..#.#.#../....#....",
   close: "#.......#/##.....##/.##...##./..##.##../...###.../..##.##../.##...##./##.....##/#.......#",
   timer: "...###.../....#..../..#####../.#..#..#./#...#...#/#...##..#/#.......#/.#.....#./..#####..",
   grid: "..#...#../..#...#../#########/..#...#../..#...#../..#...#../#########/..#...#../..#...#..",
@@ -429,7 +434,7 @@ function go(screen) { st.screen = screen; body.dataset.screen = screen; if (scre
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
-function clearSource() { token++; stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); syncRawCam(); }
+function clearSource() { token++; if (typeof cropper !== "undefined") cropper.forget(); stopCam(); vid.pause(); vid.srcObject = null; vid.removeAttribute("src"); vid.load(); if (url) URL.revokeObjectURL(url); url = null; if (picture) { freeCanvas(picture); picture = null; } fed = []; newFrame = true; clearThumbCache(); syncRawCam(); }
 function leave() { if (rec) return; giveLook(); openCamera(); }
 // editing a finished pix starts without a filter; going back to the camera brings its own look back
 let heldLook = null;
@@ -663,7 +668,17 @@ async function booth() {
     $("rectime").hidden = true; $("rectime").classList.remove("paused");
   }
 }
-$("shutter").onclick = async () => { if (rec) return rec.stop(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (astroOn()) return astroShot(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+/* The buttons answer at once; the recorder finishes its file behind them. The browser's recorder films the canvas itself, so there rec stays
+   set, and the size of the picture with it, for the moment it takes. */
+function stopRec() { const r = rec; if (!r || r.state === "inactive") return; sfx.vibe("medium"); r.stop(); if (!r.file) r.idle(); }
+// a pix in the middle of a video: the frame on screen, without a shutter sound that the microphone would hear
+$("recSnap").onclick = () => {
+  if (!rec || rec.file || !ready()) return; if (saving >= 3) return sfx.vibe("tick"); sfx.vibe("medium");
+  const fl = $("flash"); if (fl && !calm) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
+  let made; if (nat.on) made = nat.shoot(st.long, true).done; else { eng.upload(src()); paint(); const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0); made = new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)); }
+  savePix(made, stamp() + ".jpg", false, lookName());
+};
+$("shutter").onclick = async () => { if (rec) return stopRec(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (astroOn()) return astroShot(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -683,14 +698,18 @@ async function record(file) {
     const bps = Math.round(Math.min(14e6, Math.max(3.5e6, rw * rh * (recFps >= 60 ? 7.5 : 4.5))));
     r = native ? nat.recorder({ width: rw, height: rh, fps: Math.min(st.fps, nat.maxFps), bitrate: bps, audio: !!mic }) : new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: bps }); const parts = []; r.fixed = [rw, rh]; r.file = file; r.ms = 0; lastRecText = "";
     r.ondataavailable = e => e.data.size && parts.push(e.data); r.onerror = () => { r.failed = true; if (r.state !== "inactive") r.stop(); };
-    r.onstop = () => { rec = null; syncRawCam(); dirty = true; s?.getTracks().forEach(t => t.stop()); body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; if (!file) sfx.recStop();
+    r.idle = () => { if (r.idled) return; r.idled = true; if (native && rec === r) rec = null;
+      if (!file && !r.cancelled && !r.failed) { try { paint(); r.thumb = thumbOf(view, view.width, view.height); r.thumb.catch(() => { }); } catch (e) { console.warn(e); } } $("recSnap").hidden = true; syncRawCam(); dirty = true; body.classList.remove("recording"); $("rectime").hidden = true; $("rectime").classList.remove("paused"); $("recPause").hidden = true; $("save").textContent = "Save video"; $("shutter").setAttribute("aria-label", "Record video"); wake?.release().catch(() => { }); wake = null; vid.onended = null; };
+    r.onstop = () => { r.idle(); if (rec === r) rec = null; s?.getTracks().forEach(t => t.stop()); syncRawCam(); dirty = true; if (!file && !rec) sfx.recStop();
       if (file) { vid.loop = true; }
       if (r.cancelled || r.failed || !parts.length) { if (file) vid.play().catch(() => { }); playIcon(); return toast(r.cancelled ? "Saving cancelled." : "Recording failed. Try a larger Size setting."); }
-      const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm")); };
+      // if something else has begun by now, the video waits behind the gallery button instead of covering it
+      const base = type.split(";")[0]; finish(new Blob(parts, { type: base }), stamp() + (base === "video/mp4" ? ".mp4" : ".webm"), rec || starting || anyDialogOpen() || document.hidden ? false : undefined, "", r); };
     if (!file) sfx.recStart();
     setMenu(false);
     rec = r; syncRawCam(); r.start(1000); r.last = performance.now(); body.classList.add("recording"); $("rectime").hidden = false; $("rectime").classList.remove("paused");
     if (!file && typeof r.pause === "function") { $("recPause").hidden = false; icon($("recPause"), "pause"); $("recPause").setAttribute("aria-label", "Pause recording"); }
+    $("recSnap").hidden = !!file;
     navigator.wakeLock?.request("screen").then(w => rec ? wake = w : w.release()).catch(() => { });
     if (file) { $("save").textContent = "Cancel"; vid.onended = () => r.state !== "inactive" && r.stop(); await vid.play(); } else $("shutter").setAttribute("aria-label", "Stop recording");
   } catch (e) { console.error(e); if (r && r.state !== "inactive") { r.failed = true; r.stop(); } else { s?.getTracks().forEach(t => t.stop()); rec = null; syncRawCam(); vid.loop = file; toast("Recording couldn't start. Try again."); } } finally { starting = false; } }
@@ -714,7 +733,7 @@ function recTick() { const n = performance.now(); if (rec.state === "recording")
 function suspendApp() {
   sfx.suspend?.();
   st.trail?.stop(false);
-  if (rec && !rec.file) rec.stop();
+  if (rec && !rec.file) stopRec();
   else if (rec) { rec.pause(); vid.pause(); }
   if (st.screen === "camera" && !rec && !openingCam) {
     camSuspended = true;
@@ -968,6 +987,9 @@ async function nativeTransfer(file, action) {
   const ms = window.Capacitor?.Plugins?.MediaSaver;
   if (!nativeApp || !ms || !file) return false;
   const mimeType = file.type || "image/jpeg";
+  // a video from the native recorder is still on the phone as a file, so it can be copied as it is instead of passing through here
+  const own = nat.files.get(file.name);
+  if (own && own.size === file.size && ms.fromRecording) { try { await ms.fromRecording({ recording: own.name, filename: file.name, mimeType, action }); return true; } catch (e) { console.warn(e); nat.files.delete(file.name); } }
   // Stream large files (>= 1.5 MB, e.g. videos) in 512 KB chunks to avoid OOM on low-RAM Android devices
   if (file.size >= 1.5 * 1024 * 1024 && ms.beginUpload && ms.appendChunk && ms.finishUpload) {
     const { id } = await ms.beginUpload({ filename: file.name, mimeType });
@@ -1050,6 +1072,7 @@ addEventListener("pixelr:volume", () => {
 window.__pixelrBack = () => {
   if ($("updBox").open) return updater.back();
   if ($("layBox").open) { layout.shut(); return true; }
+  if ($("cropBox").open) { $("cropBox").close(); return true; }
   for (const id of ["findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
@@ -1285,6 +1308,9 @@ const CHANGELOG = [
     build: 28,
     label: "v1.0.28",
     items: [
+      ["Instant stop:", "The record button answers the moment you tap it, and the video finishes behind it. You can start the next one right away. On Android, saving a video to your phone is much faster too."],
+      ["Pix while recording:", "Tap the camera button during a video to take a pix without stopping. There is no shutter sound, so it can't be heard in the video."],
+      ["Turn, straighten and crop:", "Open a pix and tap the crop button: quarter turns, flip, a straighten slider and a frame you can drag. Open it again to change your mind."],
       ["Astro follows the stars:", "On Android, Stars now turns every frame to match the moving sky, so stars stay sharp dots for minutes and fainter ones show up. Trees and buildings blur in long shots; pick Keep still to hold them sharp instead."],
       ["Hot pixels removed:", "The tiny bright dots that camera sensors add in long exposures are found and taken out while Astro follows the stars."],
       ["Beta versions:", "Want new features early? On Android, tap Try the beta in Settings. Pixelr never offers a beta by itself, and the next full release replaces it."]

@@ -805,6 +805,13 @@ body:has(#nocam:not([hidden])) #hueBtn {
     0 4px 14px rgba(0, 0, 0, 0.5);
   z-index: 4;
 }
+/* on a phone the flashlight button reaches the middle, so the time goes beside the logo */
+@media (max-width: 480px) {
+  #rectime {
+    left: 66px;
+    transform: none;
+  }
+}
 #rectime::before {
   content: "";
   width: 8px;
@@ -1279,8 +1286,21 @@ body:has(#nocam:not([hidden])) #stageBar {
 #galBtn {
   grid-column: 1;
 }
-#pick {
+#pick,
+#recSnap {
   grid-column: 2;
+}
+#cropBtn {
+  grid-column: 3;
+}
+body:not([data-screen="image"]) #cropBtn {
+  display: none;
+}
+[data-screen="image"] #actions {
+  grid-template-columns: 52px 52px 52px 1fr 1fr;
+}
+[data-screen="image"] #save {
+  grid-column: 4 / 6;
 }
 #shutter {
   grid-column: 3;
@@ -2928,5 +2948,113 @@ body.red-light :is(#brand img, #galBtn img) {
 @media (max-width: 380px) {
   #modes button {
     padding: 0 9px;
+  }
+}
+
+/* ---------- Turn, straighten and crop ---------- */
+#cropBox {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: var(--well);
+  color: var(--ink);
+}
+#cropBox[open] {
+  display: flex;
+  flex-direction: column;
+}
+#cropView {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin-top: env(safe-area-inset-top);
+  touch-action: none;
+}
+#cropTools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  box-sizing: border-box;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px 16px max(14px, env(safe-area-inset-bottom));
+  background: var(--chassis);
+  box-shadow: 0 -2px 0 var(--chassis-lit);
+}
+#cropTilt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  font-size: 14px;
+}
+#cropDeg {
+  width: 52px;
+  text-align: right;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+#cropSides {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#cropSides::-webkit-scrollbar {
+  display: none;
+}
+#cropSides button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 1px;
+  background: var(--well);
+  color: var(--ink-dim, #9aa6b5);
+  font: 700 14px/1 "Chakra Petch", system-ui, sans-serif;
+}
+#cropSides button[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+#cropTurns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#cropSize {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-dim, #9aa6b5);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #cropBox[open] {
+    flex-direction: row;
+  }
+  #cropTools {
+    align-content: center;
+    flex: none;
+    width: 320px;
+    margin: 0;
+    overflow-y: auto;
+  }
+  #cropSize {
+    visibility: hidden;
+  }
+}
+@media (max-width: 350px) {
+  #cropSize {
+    visibility: hidden;
   }
 }

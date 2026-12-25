@@ -48,19 +48,21 @@ async function thumbOf(from, w, h) {
   _thumbCtx.drawImage(from, (s - w * k) / 2, (s - h * k) / 2, w * k, h * k);
   return (await new Promise(r => _thumbCv.toBlob(r, "image/jpeg", .78))).arrayBuffer();
 }
-async function keep(blob, name, look) { const video = blob.type.startsWith("video"); let thumb;
-  if (video) { paint(); thumb = thumbOf(view, view.width, view.height); dirty = true; } else { const im = await createImageBitmap(blob); thumb = thumbOf(im, im.width, im.height); thumb.finally(() => im.close()); }
+async function keep(blob, name, look, face) { const video = blob.type.startsWith("video"); let thumb;
+  if (video && face) thumb = face; else if (video) { paint(); thumb = thumbOf(view, view.width, view.height); dirty = true; } else { const im = await createImageBitmap(blob); thumb = thumbOf(im, im.width, im.height); thumb.finally(() => im.close()); }
   // Store Blob directly (avoids copying multi-MB videos into JS ArrayBuffer RAM); backward-compatible with existing ArrayBuffers
   const item = { id: lastId = Math.max(Date.now(), lastId + 1), name, type: blob.type, thumb: await thumb, ...(look ? { look } : {}) };
   await galRun("readwrite", (m, d) => { m.put(item); d.put(blob, item.id); }); navigator.storage?.persist?.().catch(() => { }); galFace(item); return item; }
 /* every finished pix or video comes through here */
 let lastName = "", nth = 1;
 // open: true shows it, false leaves it on the gallery button, and without it videos, booth strips and edits show unless Auto-save is on
-async function finish(blob, name, open, look = "") { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
+// made: the recorder a video came from, with the small picture taken as it stopped and the name of its file on the phone
+async function finish(blob, name, open, look = "", made = null) { if (name === lastName) name = name.replace(/\./, `-${++nth}.`); else { lastName = name; nth = 1; }
+  if (made?.kept) nat.files.set(name, { name: made.kept, size: blob.size });
   blob = await mended(blob); let item = null, card = null;
-  // a pix is shown right away and stored behind it
-  if ((open ?? !autoSave) && !blob.type.startsWith("video")) { show(blob, name, null, -1, look); card = shown; }
-  try { item = await keep(blob, name, look); } catch (e) { console.warn(e); }
+  // it is shown right away and stored behind that
+  if (open ?? !autoSave) { show(blob, name, null, -1, look); card = shown; }
+  try { item = await keep(blob, name, look, made?.thumb); } catch (e) { console.warn(e); }
   if (card) { if (shown === card) { card.item = item; $("rDel").hidden = !item; } if (!autoSave && (shown !== card || item)) return; }
   if (open === false && item) { const b = $("galBtn"); b.classList.remove("got"); void b.offsetWidth; b.classList.add("got"); }
   if (autoSave) {
