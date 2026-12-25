@@ -19,8 +19,10 @@ import android.view.Surface;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -57,6 +59,11 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         + "void main(){vec2 s=vec2(flip==1?1.-v.x:v.x,1.-v.y),n=turn==1?vec2(s.y,1.-s.x):turn==2?1.-s:turn==3?vec2(1.-s.y,s.x):s;o=vec4(texture(src,(M*vec4(n,0,1)).xy).rgb,1);}";
     private static final String COPY = "#version 300 es\nprecision highp float;uniform sampler2D src;uniform float F;in vec2 v;out vec4 o;void main(){o=texture(src,vec2(v.x,F>.5?1.-v.y:v.y));}";
 
+    // following the stars. LIGHT: brightness at half size, in 16 bits. LINED: a later picture laid over the first one; a holds how much of it there is
+    private static final String LIGHT = "#version 300 es\nprecision highp float;uniform sampler2D src;in vec2 v;out vec4 o;void main(){float l=floor(clamp(dot(texture(src,v).rgb,vec3(.299,.587,.114)),0.,1.)*65535.+.5);o=vec4(floor(l/256.)/255.,mod(l,256.)/255.,0,1);}";
+    private static final String LINED = "#version 300 es\nprecision highp float;uniform sampler2D src;uniform mat3 H;uniform float K;in vec2 v;out vec4 o;void main(){vec3 p=H*vec3(v,1);vec2 q=p.xy/p.z;vec2 s=step(vec2(0),q)*step(q,vec2(1));o=texture(src,q)*K*s.x*s.y;}";
+    private static final String SHARE = "#version 300 es\nprecision highp float;uniform sampler2D src;in vec2 v;out vec4 o;void main(){vec4 c=texture(src,v);o=vec4(c.rgb/max(c.a,1e-4),1);}";
+
     final AtomicInteger cameraFrames = new AtomicInteger(), drawnFrames = new AtomicInteger();
     /** 0 draws every camera frame; 24 thins a faster camera down to 24. */
     volatile int paceTo;
@@ -72,6 +79,11 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     private int vao, viewW, viewH, cameraTex, camW, camH, turn;
     private boolean flip, haveFrame;
     private int trailing, group = 1, inGroup, inAll;
+    private float focal;                                  // of the open lens, as a part of the picture's long side; 0 doesn't follow the stars
+    private Stars stars;
+    private final List<float[]> laid = new ArrayList<>(); // where each picture added so far went
+    private int hotKnown;
+    private float linedUp, allOfIt;
     private SurfaceTexture camera;
     private volatile boolean frameWaiting;
     private volatile Spec spec;
@@ -92,7 +104,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         int[] id = new int[1];
         GLES30.glGenVertexArrays(1, id, 0); vao = id[0]; GLES30.glBindVertexArray(vao);
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
-        sources.put("upright", UPRIGHT); sources.put("copy", COPY);
+        sources.put("upright", UPRIGHT); sources.put("copy", COPY); sources.put("sky.light", LIGHT); sources.put("sky.lined", LINED); sources.put("sky.share", SHARE);
         events.onContext();
     }
 
@@ -202,10 +214,11 @@ final class NativeEngine implements GLSurfaceView.Renderer {
 
     /* ---------- long exposures: light trails and Astro ---------- */
     /** 0 off, 1 keeps bright lights, 2 averages, 3 averages groups of frames and keeps the brightest. The same steps as gather() in effects.js. */
-    void trails(int mode, int batch) {
+    void trails(int mode, int batch, float focal) {
         if (mode > 1 && !deep()) throw new IllegalStateException("this phone can't add up frames");
         trailing = mode; group = Math.max(1, batch); inGroup = inAll = 0;
-        drop(targets.remove("trail")); drop(targets.remove("trail.group"));
+        for (String k : new String[]{"trail", "trail.group", "sky.light", "sky.sum", "sky.shown"}) drop(targets.remove(k));
+        this.focal = mode == 2 ? focal : 0; stars = null;
     }
 
     /** Whether pictures with more than 8 bits a colour can be drawn into; averages lose faint light without them. */
@@ -216,12 +229,51 @@ final class NativeEngine implements GLSurfaceView.Renderer {
 
     private void gather(Target src) {
         Target old = targets.get("trail"), all = target("trail", src.w, src.h, false, trailing > 1);
-        if (all != old) inGroup = inAll = 0;
+        if (all != old) { inGroup = inAll = 0; stars = null; }
         if (trailing == 1) { addTo(all, src, 'l', ++inAll); return; }
         Target some = target("trail.group", src.w, src.h, false, true);
         addTo(some, src, 'a', ++inGroup);
-        if (inGroup >= group) { inGroup = 0; addTo(all, some, trailing == 2 ? 'a' : 'm', ++inAll); }
+        if (inGroup >= group) { addTo(all, some, trailing == 2 ? 'a' : 'm', ++inAll); lineUp(some, 1); inGroup = 0; }
     }
+
+    /** Adds a finished group once more, this time turned so its stars lie on those of the first. share: how much of a whole group it is. */
+    private void lineUp(Target some, float share) {
+        if (focal <= 0) return;
+        int w = some.w / 2, h = some.h / 2;
+        if (stars == null) { stars = new Stars(w, h, focal * Math.max(w, h)); laid.clear(); hotKnown = 0; linedUp = allOfIt = 0; drop(targets.remove("sky.sum")); }
+        allOfIt += share;
+        Target t = target("sky.light", w, h, false); into(t); use("sky.light"); bind(0, GLES30.GL_TEXTURE_2D, some.tex[0]); triangle();
+        ByteBuffer b = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, b);
+        int[] light = new int[w * h]; for (int i = 0; i < light.length; i++) light[i] = (b.get(i * 4) & 255) << 8 | b.get(i * 4 + 1) & 255;
+        float[] m = stars.follow(Stars.find(light, w, h));
+        if (m == null) return; // a cloud, or something in the way
+        Target sum = targets.get("sky.sum");
+        if (sum == null) { sum = target("sky.sum", some.w, some.h, false, true); into(sum); GLES30.glClearColor(0, 0, 0, 0); GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT); }
+        // hot pixels stay put while the sky turns, so they would draw a line of dots. Take them out of this picture, and of the earlier ones they are already in
+        List<Stars.Dot> hot = stars.hot;
+        for (Stars.Dot d : hot) fade(some, (d.x + .5f) / w, (d.y + .5f) / h);
+        for (; hotKnown < hot.size(); hotKnown++) { Stars.Dot d = hot.get(hotKnown); for (float[] was : laid) { float[] at = Stars.home(was, (d.x + .5f) / w, (d.y + .5f) / h); fade(sum, at[0], at[1]); } }
+        Program p = use("sky.lined"); into(sum); bind(0, GLES30.GL_TEXTURE_2D, some.tex[0]);
+        GLES30.glUniformMatrix3fv(at(p, "H"), 1, true, m, 0); GLES30.glUniform1f(at(p, "K"), share);
+        GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE); triangle(); GLES30.glDisable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ZERO);
+        laid.add(m); linedUp += share;
+        Target shown = target("sky.shown", some.w, some.h, false, true); into(shown); use("sky.share"); bind(0, GLES30.GL_TEXTURE_2D, sum.tex[0]); triangle();
+    }
+
+    /** Makes a small spot count for next to nothing, so whatever is laid over it later takes its place. */
+    private void fade(Target t, float x, float y) {
+        into(t); use("copy"); bind(0, GLES30.GL_TEXTURE_2D, 0);
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST); GLES30.glScissor(Math.round(x * t.w) - 4, Math.round(y * t.h) - 4, 8, 8);
+        GLES30.glEnable(GLES30.GL_BLEND); GLES30.glBlendColor(0, 0, 0, 1f / 64); GLES30.glBlendFunc(GLES30.GL_ZERO, GLES30.GL_CONSTANT_ALPHA); triangle();
+        GLES30.glDisable(GLES30.GL_BLEND); GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ZERO); GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+    }
+
+    /** Whether enough of the exposure could be lined up to be the better picture. */
+    private boolean followed() { return linedUp >= 1 && linedUp >= .25f * allOfIt && targets.get("sky.shown") != null; }
+
+    /** The part of a long exposure that is lined up with the stars, from 0 to 1, or -1 when that wasn't asked for. */
+    float lined() { return focal <= 0 ? -1 : stars != null && followed() ? linedUp / allOfIt : 0; }
 
     /** how: l keeps bright lights, a is the nth picture of an average, m keeps whichever is brighter. */
     private void addTo(Target t, Target from, char how, int n) {
@@ -238,6 +290,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     }
 
     private Target seen(Target src) {
+        if (trailing == 2 && stars != null && followed()) return targets.get("sky.shown");
         Target t = trailing == 0 ? null : inAll > 0 ? targets.get("trail") : inGroup > 0 ? targets.get("trail.group") : null;
         return t == null ? src : t;
     }
@@ -353,6 +406,8 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         } else {
             Target t = targets.get("src");
             if (t == null) throw new IllegalStateException("no picture yet");
+            // the last group rarely ends just as time runs out
+            if (trailing == 2 && focal > 0 && inGroup > 0) { lineUp(targets.get("trail.group"), (float) inGroup / group); inGroup = 0; }
             src = seen(t).tex[0];
         }
         try {

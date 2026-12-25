@@ -1250,7 +1250,7 @@ $("setReset").onclick = () => {
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
-  setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }); syncAstro();
+  setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, follow: true, red: false, open: true }); syncAstro();
   layout.clear(); wheel.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
@@ -1281,6 +1281,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 28,
+    label: "v1.0.28",
+    items: [
+      ["Astro follows the stars:", "On Android, Stars now turns every frame to match the moving sky, so stars stay sharp dots for minutes and fainter ones show up. Trees and buildings blur in long shots; pick Keep still to hold them sharp instead."],
+      ["Hot pixels removed:", "The tiny bright dots that camera sensors add in long exposures are found and taken out while Astro follows the stars."]
+    ]
+  },
   {
     build: 27,
     label: "v1.0.27",

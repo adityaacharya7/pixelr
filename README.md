@@ -14,7 +14,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **In-App Updates (Android):** Finds, downloads, checks and installs new versions without a browser. See [docs/UPDATES.md](docs/UPDATES.md).
 - **Color Wheel:** Recolor 15 of the filters, such as a pink terminal or blue night vision.
 - **Movable Buttons:** Drag the camera buttons anywhere on a grid, with a reset.
-- **Astro Mode:** Timed long exposures (10 s to 10 min) with focus at infinity, manual ISO and shutter where available, frame stacking, star trails and a red screen.
+- **Astro Mode:** Timed long exposures (10 s to 10 min) with focus at infinity, manual ISO and shutter where available, frame stacking, star trails and a red screen. On Android it follows the turning sky, so stars stay sharp for minutes, and removes hot pixels.
 - **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
 - **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
 - **Telephoto Zoom:** Up to 30× on phones with a telephoto, including Android phones that list it as a separate camera.

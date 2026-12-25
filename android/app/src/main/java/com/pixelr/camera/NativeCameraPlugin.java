@@ -515,7 +515,20 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
     public void trails(PluginCall call) {
         int mode = call.getInt("mode", 0), batch = call.getInt("batch", 1);
         if (view == null) { if (mode > 0) call.reject("not open"); else call.resolve(); return; }
-        view.queueEvent(() -> { try { engine.trails(mode, batch); call.resolve(); } catch (RuntimeException e) { call.reject(e.getMessage()); } });
+        boolean follow = Boolean.TRUE.equals(call.getBoolean("follow", false));
+        ui.post(() -> {
+            float focal = follow && camera != null ? focal(camera.getCameraInfo()) : 0;
+            view.queueEvent(() -> { try { engine.trails(mode, batch, focal); call.resolve(); } catch (RuntimeException e) { call.reject(e.getMessage()); } });
+        });
+    }
+
+    /** The open lens' focal length as a part of the picture's long side: about .75 for an ordinary phone camera. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static float focal(CameraInfo i) {
+        Camera2CameraInfo c = Camera2CameraInfo.from(i); ZoomState z = i.getZoomState().getValue();
+        float[] f = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS); SizeF s = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        float k = f == null || f.length == 0 || s == null ? 0 : f[0] / Math.max(s.getWidth(), s.getHeight());
+        return (k > .2f && k < 20 ? k : .75f) * (z == null ? 1 : z.getZoomRatio());
     }
 
     /* ---------- photos ---------- */
@@ -552,11 +565,11 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         view.queueEvent(() -> {
             try {
                 if (still == null) s.lens = 0;
-                Bitmap done = engine.picture(s, still);
+                Bitmap done = engine.picture(s, still); float lined = engine.lined();
                 worker.execute(() -> {
                     ByteArrayOutputStream out = new ByteArrayOutputStream(); done.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 97), out); done.recycle();
                     JSObject o = new JSObject(); o.put("jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
-                    o.put("from", still == null ? "live" : still.getWidth() + "x" + still.getHeight()); call.resolve(o);
+                    o.put("from", still == null ? "live" : still.getWidth() + "x" + still.getHeight()); if (lined >= 0) o.put("lined", lined); call.resolve(o);
                 });
             } catch (RuntimeException | OutOfMemoryError e) { Log.e(TAG, "ERROR photo", e); call.reject("photo: " + e.getMessage()); }
         });

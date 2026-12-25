@@ -162,12 +162,12 @@ const nat = (() => {
   // for one pix after another: taken settles when the next shot can start, done is the finished JPEG
   N.shoot = (long, live = false) => {
     let go; const taken = new Promise(r => go = r); shutters.push(go);
-    const done = (async () => { const r = await P.photo({ live, quality: 94, spec: N.spec(paintArgs({ long })) }); N.lastPhoto = r.from; return (await fetch("data:image/jpeg;base64," + r.jpeg)).blob(); })();
+    const done = (async () => { const r = await P.photo({ live, quality: 94, spec: N.spec(paintArgs({ long })) }); N.lastPhoto = r.from; N.lined = r.lined ?? -1; return (await fetch("data:image/jpeg;base64," + r.jpeg)).blob(); })();
     done.catch(() => { }).finally(() => { const i = shutters.indexOf(go); if (i >= 0) shutters.splice(i, 1); go(); });
     return { taken, done };
   };
   // light trails: the native side keeps adding up camera frames until this is switched off
-  N.trails = async (mode, batch = 1) => { if (mode && !sent.has("trail")) { sent.add("trail"); await P.program({ id: "trail", source: eng.trailSource }).catch(e => { sent.delete("trail"); throw e; }); } await P.trails({ mode, batch }); };
+  N.trails = async (mode, batch = 1, follow = false) => { if (mode && !sent.has("trail")) { sent.add("trail"); await P.program({ id: "trail", source: eng.trailSource }).catch(e => { sent.delete("trail"); throw e; }); } await P.trails({ mode, batch, follow }); };
   N.mic = async () => { const { granted } = await P.mic(); if (!granted) throw Error("denied"); return { getTracks: () => [], getAudioTracks: () => [] }; };
 
   // stands in for MediaRecorder

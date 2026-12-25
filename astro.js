@@ -2,9 +2,11 @@
 /* Astro mode: focus locked at infinity, manual ISO and shutter where the camera allows them, and many frames added up over
    seconds or minutes. "Stars" averages them, which removes noise so faint stars can be brightened; "Star trails" keeps the
    brightest light each spot has seen. Loaded after extras.js; camera controls come from camera.js. */
-const sky = { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, red: false, open: true }; // shutter in seconds; 0 is Auto, for iso too
+const sky = { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, follow: true, red: false, open: true }; // shutter in seconds; 0 is Auto, for iso too
 try { const s = JSON.parse(localStorage.astro || "{}"); for (const k in sky) if (typeof s[k] === typeof sky[k]) sky[k] = s[k]; } catch { }
 const skyKeep = () => { try { localStorage.astro = JSON.stringify(sky); } catch { } };
+// the Android app can turn every frame to match the sky before adding it, so stars stay dots for minutes
+const skyFollows = () => nat.on && sky.type === "stars" && sky.follow;
 const astroOn = () => st.mode === "astro" && st.screen === "camera";
 const SKY_TIMES = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600], SKY_SHUTTERS = [1 / 30, 1 / 15, 1 / 8, 1 / 4, 1 / 2, 1, 1.5, 2, 3, 4, 6, 8, 10, 15, 20, 30];
 const SKY_ISOS = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800];
@@ -87,7 +89,7 @@ let skyBuilt = "", skyOut = {};
 const put = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 // made once for each camera, so a slider is never replaced under the finger that is moving it
 function drawSky() {
-  const can = skyCan(), stack = nat.on || eng?.half, key = JSON.stringify([can, stack]); if (!stack) sky.type = "trails";
+  const can = skyCan(), stack = nat.on || eng?.half, key = JSON.stringify([can, stack, nat.on && sky.type]); if (!stack) sky.type = "trails";
   if (key !== skyBuilt) {
     skyBuilt = key; skyOut = {}; const rows = [];
     const row = (label, ...parts) => { const r = document.createElement("div"), n = document.createElement("span"); r.className = "sky-row"; n.textContent = label; r.append(n, ...parts); rows.push(r); };
@@ -100,17 +102,18 @@ function drawSky() {
     // the stops of a list, with Auto before the first
     const stops = (label, k, list) => slide(label, k, 0, list.length, 1, () => sky[k] ? 1 + list.indexOf(nearest(list, sky[k])) : 0, v => { sky[k] = v ? list[v - 1] : 0; });
     pick("Shoot", "type", stack ? [["stars", "Stars"], ["trails", "Star trails"]] : [["trails", "Star trails"]]);
+    if (nat.on && sky.type === "stars") pick("Sky", "follow", [[true, "Follow stars"], [false, "Keep still"]]);
     slide("Time", "secs", 0, SKY_TIMES.length - 1, 1, () => SKY_TIMES.indexOf(nearest(SKY_TIMES, sky.secs)), v => { sky.secs = SKY_TIMES[v]; drawSky(); });
     if (can.manual) { stops("Shutter", "shutter", can.shutters); stops("ISO", "iso", can.isos); }
     slide("Bright", "ev", -2, 3, .25, () => sky.ev, v => { sky.ev = v; });
     pick("Screen", "red", [[false, "Normal"], [true, "Red light"]]);
     $("skyRows").replaceChildren(...rows);
   }
-  for (const k of ["type", "red"]) for (const [b, v] of skyOut[k]) b.setAttribute("aria-pressed", v === sky[k]);
+  for (const k of ["type", "follow", "red"]) for (const [b, v] of skyOut[k] || []) b.setAttribute("aria-pressed", v === sky[k]);
   body.classList.toggle("red-light", sky.red);
   $("skyFold").setAttribute("aria-expanded", sky.open); $("skyRows").hidden = $("skyNote").hidden = !sky.open;
   put($("skyNote"), (can.infinity ? "Focus is locked at infinity." : "This camera focuses by itself.") + (can.manual ? "" : nativeApp ? " It doesn't allow manual ISO or shutter, so those are automatic." : " This browser sets ISO and shutter itself.")
-    + (sky.type === "stars" && sky.secs > 30 ? " Stars move across the sky, so past 30s they start to smear. Star trails suits longer times." : ""));
+    + (skyFollows() ? " Pixelr lines up the stars, so trees and buildings blur in longer shots." : sky.type === "stars" && sky.secs > 30 ? " Stars move across the sky, so past 30s they start to smear. " + (nat.on ? "Follow stars keeps them sharp." : "Star trails suits longer times.") : ""));
   skyText();
 }
 // the numbers beside the sliders. Auto shows what it would choose right now, so this runs whenever the light changes
@@ -123,6 +126,8 @@ function skyText() {
 $("skyFold").onclick = () => { if (snapping) return; sfx.click(); sky.open = !sky.open; skyKeep(); drawSky(); };
 
 /* ---------- the shot ---------- */
+/* While following the stars, about 6 seconds: long enough to see faint ones, too short for them to move. Less through a longer lens. */
+const skyGroup = t => within(Math.round(6 / Math.max(1, st.zoom) / Math.max(t || 1 / 15, 1 / 30)), 1, 48);
 /* How many frames are averaged at a time. A group that is still filling when time runs out isn't used, so groups are kept small next to
    the whole shot: a sixteenth of it for stars, about a second for trails. t: seconds a frame, 0 if the camera decides */
 const skyBatch = (stars, secs, t) => stars ? within(Math.floor(secs / Math.max(t || 1 / 15, 1 / 30) / 16), 1, 16) : t ? within(Math.round(1 / t), 1, 8) : 8;
@@ -133,7 +138,7 @@ async function astroShot() {
   const plan = skyPlan(), t = plan?.t || 0, stars = sky.type === "stars", total = secsText(sky.secs);
   // short frames are averaged in groups first, so noise doesn't pile up in the trails
   await longShot({
-    mode: stars ? 2 : 3, batch: skyBatch(stars, sky.secs, t), max: sky.secs, least: t + .4, file: stars ? "-stars.jpg" : "-startrails.jpg", look: () => stars ? "Stars" : "Star trails", size: true,
+    mode: stars ? 2 : 3, batch: skyFollows() ? skyGroup(t) : skyBatch(stars, sky.secs, t), follow: skyFollows(), max: sky.secs, least: t + .4, file: stars ? "-stars.jpg" : "-startrails.jpg", look: () => stars ? "Stars" : "Star trails", size: true,
     text: s => `${s}s / ${total}`,
     begin: async () => { skyShooting = true; $("rectime").hidden = false; $("rectime").textContent = "GET READY"; await skyAim(plan); await wait(500 + t * 1000); },
     tick: () => { levFresh = true; },

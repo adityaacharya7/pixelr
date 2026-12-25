@@ -147,7 +147,7 @@ async function doubleExposure() {
    mode: 1 keeps bright lights only, 2 averages, 3 averages small groups and keeps the brightest. begin and end change the camera around it */
 let cutShort = false; // tell the person on their return, once the camera is back
 document.addEventListener("visibilitychange", () => { if (!document.hidden && cutShort) { cutShort = false; setTimeout(toast, 1500, "The long exposure stopped because Pixelr was closed or the screen turned off.", 5000); } });
-async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look = lookName, size = false, begin, tick, end }) {
+async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look = lookName, size = false, follow = false, begin, tick, end }) {
   if (snapping || !ready()) return; snapping = true;
   const mine = token, native = nat.on, name = stamp() + file; let timer, lock = null, over, begun = false, t0 = 0, early = false;
   const ended = new Promise(r => over = r); // least: seconds before the first frame is in, so finishing sooner has to wait for it
@@ -157,7 +157,7 @@ async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look 
     setMenu(false); toast(""); sfx.recStart(); body.classList.add("exposing"); $("shutter").setAttribute("aria-label", "Finish now and save"); $("shotChip").hidden = true;
     navigator.wakeLock?.request("screen").then(w => st.trail ? lock = w : w.release()).catch(() => { });
     if (begin) { if (await Promise.race([begin().then(() => 1), ended]) !== 1 || mine !== token || document.hidden) return; }
-    if (native) await nat.trails(mode, batch); else { eng.trails(mode, batch); fed = []; newFrame = true; }
+    if (native) await nat.trails(mode, batch, follow); else { eng.trails(mode, batch); fed = []; newFrame = true; }
     begun = true; syncRawCam(); dirty = true;
     t0 = performance.now(); let n = 0; const show = () => { const at = (performance.now() - t0) / 1000, s = at | 0; $("rectime").textContent = early ? "FINISHING" : text(s); if (++n % 10 === 0) tick?.(); if (mine !== token || document.hidden) over(false); else if (s >= max || early && at >= least) over(true); };
     $("rectime").hidden = false; show(); timer = setInterval(show, 200);
@@ -166,6 +166,7 @@ async function longShot({ mode = 1, batch = 1, max, least = 0, text, file, look 
     const by = look(), [w, h] = dims(src()), full = native ? (size ? Math.max(nat.info.width, nat.info.height) : 2560) : Math.max(w, h), long = st.fx.id === "none" ? full : st.photoMax; let made;
     if (native) { made = nat.shoot(long, true).done; await made; } else made = jpeg(develop({ long }));
     sfx.recStop(); await deliver(made, name, by);
+    if (follow && native) toast(nat.lined > 0 ? "Stars lined up." : "Too few stars to line up, so this pix was stacked the usual way.", 4200);
   } catch (e) { console.error(e); toast("That long exposure couldn't be saved. Try again.", 2400); }
   finally {
     clearInterval(timer); st.trail = null; if (native) nat.trails(0).catch(e => console.warn(e)); else eng.trails(0);
