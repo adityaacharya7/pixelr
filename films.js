@@ -203,7 +203,7 @@ CATS.splice(0, CATS.length, "Digicam", "Film", "Movies", "Nostalgia", "Aesthetic
 /* ---------- filters the color wheel can recolor ---------- */
 /* own is the color the filter starts with. "turn" moves every color round the wheel together, "tint" colors a grey picture and keeps its whites, "light" colors the light itself, "mono" makes a colorful picture one color. */
 const WHEEL = { amber: ["turn", 35], term: ["turn", 135], rain: ["turn", 137], nv: ["turn", 134], pocket: ["turn", 83], vector: ["turn", 160], synth: ["turn", 336], neon: ["turn", 343], cyber: ["turn", 325],
-  riso: ["turn", 352], blueprint: ["turn", 216], n_cyan: ["turn", 207], mac: ["light", 0, 0], sepia: ["tint", 35, .45], nightterm: ["mono", 20, .6] };
+  riso: ["turn", 352], blueprint: ["turn", 216], n_cyan: ["turn", 207], mac: ["light", 0, 0], sepia: ["tint", 35, .45], nightterm: ["mono", 20, .6], dayterm: ["mono", 200, .6] };
 const WHEEL_GLSL = { turn: `float a=max(k.r,max(k.g,k.b)),d=a-min(k.r,min(k.g,k.b)),h=d<.0001?0.:a==k.r?(k.g-k.b)/d:a==k.g?2.+(k.b-k.r)/d:4.+(k.r-k.g)/d;vec3 n=vec3(a)-d*PR[7].z*(1.-hueOf(h/6.+PR[7].y));return n+max(0.,L(k)-L(n))*.35;`,
   tint: `return pow(vec3(L(k)),1.+PR[7].z*1.5*(1.-hueOf(PR[7].y)));`, mono: `return mix(L(k),max(k.r,max(k.g,k.b)),.7)*mix(vec3(1),hueOf(PR[7].y),PR[7].z*.92);`, light: `return L(k)*mix(vec3(1),hueOf(PR[7].y),PR[7].z*.85);` };
 for (const id in WHEEL) {

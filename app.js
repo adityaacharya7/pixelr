@@ -1310,6 +1310,7 @@ const CHANGELOG = [
     items: [
       ["Instant stop:", "The record button answers the moment you tap it, and the video finishes behind it. You can start the next one right away. On Android, saving a video to your phone is much faster too."],
       ["Pix while recording:", "Tap the camera button during a video to take a pix without stopping. There is no shutter sound, so it can't be heard in the video."],
+      ["Day terminal filter:", "In Letters: Night terminal without the darkness. The same text strokes, in the normal colors and brightness of your scene."],
       ["Turn, straighten and crop:", "Open a pix and tap the crop button: quarter turns, flip, a straighten slider and a frame you can drag. Open it again to change your mind."],
       ["Astro follows the stars:", "On Android, Stars now turns every frame to match the moving sky, so stars stay sharp dots for minutes and fainter ones show up. Trees and buildings blur in long shots; pick Keep still to hold them sharp instead."],
       ["Hot pixels removed:", "The tiny bright dots that camera sensors add in long exposures are found and taken out while Astro follows the stars."],

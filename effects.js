@@ -107,6 +107,16 @@ const FX = [
     vec3 z=k/max(max(k.r,max(k.g,k.b)),.02);z=mix(vec3(L(z)),z,1.35+1.5*day*smoothstep(1.,.7,L(k)));z=mix(z*vec3(.92,.74,1.12)+vec3(.05,.0,.09),z*vec3(1.12,.94,.76),smoothstep(.10,.6,l));
     vec3 a=max(z,0.)*(.20+.95*pow(v>0.?v:0.,.75)+.38*o),b=S(p,C.x*5.),h=S(p,C.x*14.);
     b=pow(b,vec3(G+.9));h=pow(h,vec3(G+.9));vec3 y=b*.32+h*.18+vec3(.010,.006,.022);return (a*f+y)*(.86+.14*cos(p.y/C.y*12.566));}` },
+  // the same strokes in daylight: every cell keeps the brightness and color of the scene, with the character a lighter step above it
+  { id: "dayterm", name: "Day terminal", cat: "Letters", snap: "text", cols: [64, 120, 200], code: `float bar(float d,float t){return smoothstep(t+.7,t-.7,d);}
+  vec3 fx(vec2 p){${CELL}vec3 k=K(m);float l=L(k),w=C.x*1.1;
+    vec2 g=vec2(L(S(m+vec2(w,0),w))-L(S(m-vec2(w,0),w)),L(S(m+vec2(0,w),w))-L(S(m-vec2(0,w),w)));
+    float n=mod(floor(atan(g.y,g.x)/.7854+.5),4.),o=smoothstep(.13,.24,length(g));vec2 d=(q-.5)*C;float t=max(.55,C.x*.085);
+    float s=n<.5?abs(d.x):n<1.5?abs(d.x*C.y+d.y*C.x)/length(C):n<2.5?abs(d.y):abs(d.x*C.y-d.y*C.x)/length(C);
+    float v=l+(h21(c)-.5)*.07,r=abs(d.y),x=abs(d.x),f=0.;
+    if(v>.78)f=bar(max(x-C.x*.40,r-C.y*.36),0.);else if(v>.54)f=bar(max(x-C.x*.42,abs(r-C.y*.17)-t),0.);else if(v>.28)f=bar(max(x-C.x*.36,r-t),0.);else if(v>.06)f=bar(length(vec2(x,r)),t*1.15);
+    f=mix(f,bar(s,t*1.2),o);vec3 z=max(mix(vec3(l),k,1.2),0.);
+    return mix(z*.74,min(z*1.22+.07,1.),f)*(.97+.03*cos(p.y/C.y*12.566));}` },
   { id: "type", name: "Typewriter", cat: "Letters", snap: "text", cols: [40, 110, 200], code: `vec3 fx(vec2 p){${CELL}
     float l=L(K(m)),i=glyph(p,1.-l)*(.75+.25*h21(c));vec3 pa=vec3(.93,.90,.82)*(.96+.05*vn(p/R.x*90.));return mix(pa,vec3(.13,.12,.17),i);}` },
 
