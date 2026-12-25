@@ -24,26 +24,29 @@ jobs:
       - name: Prepare
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.21-native.%s", build: 21, sha: "%s" };\n' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" > build-info.js
+          CODE=$(gh release view latest --json name --jq .name | grep -oE 'Build #[0-9]+' | grep -oE '[0-9]+')
+          echo "PIXELR_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "PIXELR_VERSION_NAME=1.0.$CODE-native.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.%s-native.%s", build: %s, sha: "%s" };\n' "$CODE" "$GITHUB_RUN_NUMBER" "$CODE" "${GITHUB_SHA::7}" > build-info.js
           npm ci && npm run cap:sync
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
             echo "PIXELR_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_ENV"
           fi
-      # same version code as the current release, so either one can be installed over the other without losing photos
+      # PIXELR_VERSION_CODE is the current release's, so either one can be installed over the other without losing photos,
+      # and a test build sees the next release as an update
       - name: Build
         env:
-          PIXELR_VERSION_CODE: 21
-          PIXELR_VERSION_NAME: 1.0.21-native.${{ github.run_number }}
           PIXELR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PIXELR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           PIXELR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -o pipefail
           jobs=assembleDebug; [ -n "$PIXELR_KEYSTORE_PATH" ] && jobs="assembleDebug assembleRelease" || echo "::warning::no signing key, so there is no installable release build"
-          if ! bash android/gradlew -p android $jobs 2>&1 | tee build.log; then
-            grep -E "error:|What went wrong" -A3 build.log | head -14 | while read -r l; do echo "::error::$l"; done
+          if ! bash android/gradlew -p android testDebugUnitTest $jobs 2>&1 | tee build.log; then
+            grep -E "error:|^e: |FAILED|What went wrong" -A3 build.log | head -14 | while read -r l; do echo "::error::$l"; done
             exit 1
           fi
           cp android/app/build/outputs/apk/debug/app-debug.apk pixelr-debug.apk

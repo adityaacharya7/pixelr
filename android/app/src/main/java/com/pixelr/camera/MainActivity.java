@@ -7,6 +7,7 @@ import android.view.WindowManager;
 import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
+import com.pixelr.camera.update.AppUpdaterPlugin;
 
 public class MainActivity extends BridgeActivity {
     private volatile boolean volumeShutterEnabled = true;
@@ -19,6 +20,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaSaverPlugin.class);
         registerPlugin(NativeCameraPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep viewfinder screen awake while Pixelr is in the foreground

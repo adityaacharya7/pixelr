@@ -5,6 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# one release at a time, in order
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -107,3 +112,17 @@ jobs:
               --title "Pixelr v${VERSION} (Build #${BUILD_NUM})" \
               --notes "$NOTES"
           fi
+
+      # Installed copies read update.json. It goes up last and points to a file only this build has, so what it says always matches.
+      - name: Publish in-app update
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NAME="pixelr-${VERSION}.apk"
+          cp pixelr.apk "$NAME"
+          node scripts/make-update-manifest.mjs "$NAME" "$VERSION" "$BUILD_NUM" "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/${NAME}"
+          gh release upload latest "$NAME" --clobber
+          gh release upload latest update.json --clobber
+          # keep the last three, for phones that are downloading right now
+          gh release view latest --json assets --jq '.assets[].name' | grep -E '^pixelr-1\.0\.[0-9]+\.apk$' | sort -V | head -n -3 | while read -r old; do gh release delete-asset latest "$old" --yes; done

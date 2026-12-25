@@ -1859,6 +1859,113 @@ body:not([data-screen="camera"]) #brand,
   color: var(--ink);
 }
 
+/* ---------- In-app update dialog ---------- */
+#updBox {
+  border: 0;
+  padding: 20px;
+  width: calc(100% - 28px);
+  max-width: 420px;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  background: var(--chassis);
+  color: var(--ink);
+  border-radius: 2px;
+  box-shadow:
+    inset var(--b) var(--b) var(--chassis-lit),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--chassis-shade),
+    0 24px 60px rgba(0, 0, 0, 0.78);
+}
+#updBox[open] {
+  display: grid;
+  gap: 16px;
+  animation: popIn 200ms var(--ease);
+}
+#updBox::backdrop {
+  background: rgba(8, 10, 14, 0.86);
+}
+.upd-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.upd-head img {
+  flex: none;
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+.upd-head h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-px);
+  font-size: 16px;
+  outline: none;
+}
+.upd-head p {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+#updNew {
+  font-family: var(--font-px);
+  font-size: 14px;
+  color: var(--amber);
+}
+#updOld {
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+#updNotesBox {
+  max-height: 38dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#updSay {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+#updSay.bad {
+  color: var(--red-lit);
+}
+#updProg {
+  display: grid;
+  gap: 8px;
+}
+#updBar {
+  --pct: 0%;
+  height: 26px;
+  padding: 5px;
+  background: var(--well);
+  box-shadow:
+    inset var(--b) var(--b) var(--well-shade),
+    inset calc(var(--b) * -1) calc(var(--b) * -1) var(--well-lit);
+}
+/* filled in blocks, like an old progress bar */
+#updBar::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: var(--pct);
+  background: repeating-linear-gradient(90deg, var(--amber) 0 8px, transparent 8px 11px);
+}
+.upd-nums {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+#updPct {
+  font-family: var(--font-px);
+  font-size: 18px;
+  color: var(--amber);
+}
+#updMb {
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
 /* ---------- Responsive: compact phones, landscape handhelds, desktop ---------- */
 @media (max-width: 350px) {
   #top {

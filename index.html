@@ -237,8 +237,24 @@
   <div id="wnBody"></div>
   <button type="button" class="big go" id="wnClose">Got it</button>
 </dialog>
+<dialog id="updBox" aria-labelledby="updTitle" aria-describedby="updSay">
+  <div class="upd-head">
+    <img src="pixelr-192.png" alt="" width="56" height="56">
+    <div>
+      <h2 id="updTitle" tabindex="-1" autofocus>Pixelr update</h2>
+      <p><b id="updNew"></b><span id="updOld"></span></p>
+    </div>
+  </div>
+  <div id="updNotesBox" class="wn-rel"><h3>What's new</h3><ul id="updNotes"></ul></div>
+  <div id="updProg">
+    <div id="updBar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+    <div class="upd-nums"><span id="updPct"></span><span id="updMb"></span></div>
+  </div>
+  <p id="updSay" role="status"></p>
+  <div class="row"><button type="button" class="big" id="updNo"></button><button type="button" class="big go" id="updGo"></button></div>
+</dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="camera.js"></script>
 </body>
 </html>

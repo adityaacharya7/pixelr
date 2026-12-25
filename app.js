@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("updBox").open || $("gal").open || $("result").open || $("settings").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -1046,6 +1046,7 @@ addEventListener("pixelr:volume", () => {
   $("shutter").click();
 });
 window.__pixelrBack = () => {
+  if ($("updBox").open) return updater.back();
   for (const id of ["findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
@@ -1173,6 +1174,7 @@ document.querySelectorAll("#setFrame button").forEach(b => b.onclick = () => {
 });
 $("updCheck").onclick = async () => {
   sfx.click();
+  if (updater.ok) return updater.manual();
   const btn = $("updCheck"); btn.disabled = true; btn.textContent = "Checking…";
   $("updStatus").textContent = "Checking GitHub Releases…";
   try {
@@ -1218,7 +1220,7 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
@@ -1253,6 +1255,14 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 25,
+    label: "v1.0.25",
+    items: [
+      ["Updates inside the app:", "On Android, Pixelr now finds, downloads and installs its own updates. No more browser, and nothing left in your Downloads folder."],
+      ["Checked before installing:", "Every update is checked to be complete and really from Pixelr. Your pix and settings stay where they are."]
+    ]
+  },
   {
     build: 24,
     label: "v1.0.24",
