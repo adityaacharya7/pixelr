@@ -15,8 +15,10 @@ const recreate = (() => {
   // one fixed version of the project, so a picture never changes under its crop. Nearly all are jpg
   const SITE = "https://cdn.jsdelivr.net/gh/jacebrowning/memegen@c435ac45c7ea0f275b91f3a0863d73f86616109e/templates/", PNG = ["drake", "kombucha", "wddth"], STORE = "pixelr-memes", CELL = 1440, limit = (v, a, b) => Math.max(a, Math.min(b, v));
   const pick = $("rcPick"), done = $("rcDone"), over = $("rcOver"), pane = $("rcGhost"), on = () => st.mode === "recreate" && st.screen === "camera";
-  let model = null, busy = 0, mine = null, side = false, line = "none"; // model: the chosen picture, a canvas. mine: the pix just taken, until it is kept or taken again
+  let model = null, busy = 0, mine = null, side = true, line = "none"; // model: the chosen picture, a canvas. mine: the pix just taken, until it is kept or taken again
   let strength = 45; try { strength = limit(+localStorage.rcStrength || 45, 0, 100); } catch { }
+  // how the picture is shown while posing: over the camera, beside it, or above it
+  let view3 = "over"; try { if (["side", "stack"].includes(localStorage.rcView)) view3 = localStorage.rcView; } catch { } side = view3 !== "stack";
   let where = { x: 0, y: 0, k: 1, flip: false };
 
   /* ---------- pictures ---------- */
@@ -50,9 +52,9 @@ const recreate = (() => {
     try { const c = await toCanvas(await fetchMeme(id), cut); if (turn !== busy || !pick.open) return freeCanvas(c); use(c, name); if (!b.dataset.ok) face(b); }
     catch (e) { console.warn(e); if (turn === busy) $("rcSay").textContent = "That meme couldn't be loaded. Check your internet, or use your own picture."; }
     finally { b.classList.remove("wait"); } }
-  function use(c, name) { freeCanvas(model); model = c; model.title = name; side = c.width <= c.height * 1.1; where = { x: 0, y: 0, k: 1, flip: false }; moving(false);
+  function use(c, name) { freeCanvas(model); model = c; model.title = name; where = { x: 0, y: 0, k: 1, flip: false }; moving(false);
     pane.width = c.width; pane.height = c.height; pane.getContext("2d").drawImage(c, 0, 0); const t = $("rcFace"), s = 88 / Math.min(c.width, c.height); t.width = t.height = 88; t.getContext("2d").drawImage(c, (88 - c.width * s) / 2, (88 - c.height * s) / 2, c.width * s, c.height * s);
-    if (pick.open) pick.close(); sync(); toast("Match the pose, then shoot.", 2600); }
+    if (pick.open) pick.close(); sync(); toast("Copy the pose, then shoot.", 2600); }
   $("rcOwn").onclick = () => { sfx.click(); pickingFile = true; clearTimeout(pickTimer); $("rcFile").click(); };
   const back = () => { pickingFile = false; clearTimeout(pickTimer); if (!document.hidden) resumeApp(); };
   $("rcFile").addEventListener("cancel", back);
@@ -62,15 +64,16 @@ const recreate = (() => {
   pick.addEventListener("close", () => { busy++; syncVolumeShutter(); dirty = true; if (!model && st.mode === "recreate") document.querySelector('#modes [data-mode="photo"]').click(); });
 
   /* ---------- the picture over the camera ---------- */
-  function place() { pane.style.transform = `translate(${where.x * 100}%, ${where.y * 100}%) scale(${where.k * (where.flip ? -1 : 1)}, ${where.k})`; pane.style.opacity = strength / 100; }
+  function place() { if (view3 !== "over") { pane.style.transform = where.flip ? "scale(-1, 1)" : ""; pane.style.opacity = 1; return; } pane.style.transform = `translate(${where.x * 100}%, ${where.y * 100}%) scale(${where.k * (where.flip ? -1 : 1)}, ${where.k})`; pane.style.opacity = strength / 100; }
   function moving(v) { over.classList.toggle("move", v); $("rcMove").setAttribute("aria-pressed", v); hands.clear(); }
   function sync() {
-    const live = on() && !!model; over.hidden = $("rcBox").hidden = !live; if (!live) moving(false); else { place(); const r = $("rcStrength"); r.value = strength; r.style.setProperty("--pct", strength + "%"); $("rcFlip").setAttribute("aria-pressed", where.flip); $("rcChange").setAttribute("aria-label", `Change the picture. Now: ${model.title}`); }
+    const live = on() && !!model; over.hidden = $("rcBox").hidden = !live; if (!live) moving(false); else { place(); $("rcLay").hidden = view3 !== "over"; for (const b of $("rcHow").children) b.setAttribute("aria-pressed", b.dataset.v === view3); const r = $("rcStrength"); r.value = strength; r.style.setProperty("--pct", strength + "%"); $("rcFlip").setAttribute("aria-pressed", where.flip); $("rcChange").setAttribute("aria-label", `Change the picture. Now: ${model.title}`); }
     fitKey = ""; levFresh = dirty = true; if (st.mode === "recreate" && st.screen === "camera" && !model && !pick.open) open();
   }
   $("rcStrength").oninput = e => { strength = +e.target.value; e.target.style.setProperty("--pct", strength + "%"); place(); sfx.dial(strength); try { localStorage.rcStrength = strength || 1; } catch { } };
   $("rcFlip").onclick = () => { if (snapping) return; sfx.click(); where.flip = !where.flip; sync(); };
   $("rcMove").onclick = () => { sfx.click(); const v = !over.classList.contains("move"); moving(v); toast(v ? "Drag the picture, or pinch to resize it. Double-tap puts it back." : "", 3200); };
+  $("rcHow").onclick = e => { const b = e.target.closest("button"); if (!b || snapping || b.dataset.v === view3) return; sfx.tick(true); view3 = b.dataset.v; side = view3 !== "stack"; moving(false); try { localStorage.rcView = view3; } catch { } sync(); };
   $("rcChange").onclick = () => { sfx.click(); open(); };
   const hands = new Map(); let tapped = 0;
   const grip = () => { const l = [...hands.values()], n = l.length, x = l.reduce((a, p) => a + p.x, 0) / n, y = l.reduce((a, p) => a + p.y, 0) / n; return { x, y, d: n > 1 ? Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y) || 1 : 0 }; };
@@ -103,5 +106,5 @@ const recreate = (() => {
   $("rcKeep").onclick = () => { if (!mine) return; sfx.pop(); const c = compose(document.createElement("canvas")), look = mine.look; done.close(); savePix(jpeg(c), stamp() + "-recreate.jpg", true, look); };
   done.addEventListener("close", () => { freeCanvas(mine); mine = null; freeCanvas($("rcView")); syncVolumeShutter(); wakeTick(); dirty = true; });
 
-  return { sync, shoot, open, aspect: () => on() && model ? model.width / model.height : 0 };
+  return { sync, shoot, open, split: () => on() && model && view3 !== "over" ? view3 : "", aspect: () => on() && model ? model.width / model.height : 0 };
 })();

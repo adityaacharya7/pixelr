@@ -3175,13 +3175,38 @@ body.red-light :is(#brand img, #galBtn img) {
 }
 #rcBox {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   max-width: 440px;
   margin: 0 auto;
   padding: 8px 14px 6px;
 }
-:is(#rcBox, #rcOver)[hidden] {
+/* with the picture beside or above the camera, each has its own half of the stage */
+:is(#view, #vidWrap, #grid) {
+  position: relative;
+  left: var(--rx, 0px);
+  top: var(--ry, 0px);
+}
+#rcOver {
+  position: relative;
+  left: calc(var(--rx, 0px) * -1);
+  top: var(--ty, 0px);
+}
+#rcHow {
+  min-width: 0;
+}
+#rcHow button {
+  padding: 0 4px;
+  font-size: 13px;
+}
+#rcLay {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+}
+:is(#rcBox, #rcOver, #rcLay)[hidden] {
   display: none;
 }
 #rcBox .slot[aria-pressed="true"] {

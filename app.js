@@ -244,11 +244,14 @@ function fit() {
   else if (rawCamOn && ready()) a = framing().aspect;
   else if (view.width && view.height) a = view.width / view.height;
   if (!a) return;
-  const key = `${stageW | 0}x${stageH | 0}:${Math.round(a * 1000)}:${rawCamOn ? 1 : 0}`;
+  const two = typeof recreate !== "undefined" ? recreate.split() : "", gap = 6; // the meme beside or above the camera
+  const key = `${stageW | 0}x${stageH | 0}:${Math.round(a * 1000)}:${rawCamOn ? 1 : 0}${two}`;
   if (key === fitKey) return;
   fitKey = key;
-  let w = stageW, h = w / a;
-  if (h > stageH) { h = stageH; w = h * a; }
+  const roomW = two === "side" ? (stageW - gap) / 2 : stageW, bar = two === "stack" ? Math.min(stageH * .25, $("menuBtn").offsetHeight + $("menuBtn").offsetTop + 6) : 0, roomH = two === "stack" ? (stageH - bar - gap) / 2 : stageH; // bar: the buttons along the top
+  let w = roomW, h = w / a;
+  if (h > roomH) { h = roomH; w = h * a; }
+  $("stage").style.setProperty("--rx", (two === "side" ? Math.round((w + gap) / 2) : 0) + "px"); $("stage").style.setProperty("--ry", (two === "stack" ? Math.round((h + gap + bar) / 2) : 0) + "px"); $("stage").style.setProperty("--ty", (two === "stack" ? Math.round((bar - h - gap) / 2) : 0) + "px");
   const W = Math.round(w) + "px", H = Math.round(h) + "px";
   if (view.style.width !== W || view.style.height !== H) { view.style.width = W; view.style.height = H; }
   if (rawCamOn) {
@@ -1318,7 +1321,7 @@ const CHANGELOG = [
     build: 30,
     label: "v1.0.30",
     items: [
-      ["Recreate:", "A new mode under More. Pick a famous meme or your own picture, line yourself up with it on the camera, and get both side by side."],
+      ["Recreate:", "A new mode under More. Pick a famous meme or your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },
