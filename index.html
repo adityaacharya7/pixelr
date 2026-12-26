@@ -82,7 +82,7 @@
     </div>
   </div>
   <div id="astroBox"><button type="button" id="skyFold" aria-expanded="true" aria-controls="skyRows"><span id="skySum"></span><i aria-hidden="true"></i></button><div id="skyRows"></div><small id="skyNote"></small></div>
-  <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="booth" aria-pressed="false">Booth</button><button data-mode="video" aria-pressed="false">Video</button><button data-mode="pro" aria-pressed="false">Pro</button><button data-mode="astro" aria-pressed="false">Astro</button></div>
+  <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="video" aria-pressed="false">Video</button><button id="moreBtn" aria-pressed="false" aria-haspopup="dialog">More</button></div>
   <div id="actions">
     <button class="slot lg" id="galBtn" data-i="gallery" aria-label="Your pix"></button>
     <button class="slot lg" id="pick" data-i="open" aria-label="Open a pix or video"></button>
@@ -160,6 +160,15 @@
   <form id="findForm" role="search"><input type="search" id="findText" placeholder="Name, color or mood" aria-label="Find a filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="slot" id="findClose" data-i="close" aria-label="Close search"></button></form>
   <p id="findNone" role="status" hidden></p>
   <div id="findList"></div>
+</dialog>
+<dialog id="moreBox" aria-labelledby="moreTitle">
+  <h2 id="moreTitle">More modes</h2>
+  <div id="moreModes">
+    <button type="button" data-mode="booth" aria-pressed="false"><i data-i="booth"></i><b>Booth</b><small>Four pix in one strip</small></button>
+    <button type="button" data-mode="pro" aria-pressed="false"><i data-i="sliders"></i><b>Pro</b><small>Manual controls and histogram</small></button>
+    <button type="button" data-mode="astro" aria-pressed="false"><i data-i="star"></i><b>Astro</b><small>Stars and star trails at night</small></button>
+  </div>
+  <button type="button" class="big plain" id="moreClose">Close</button>
 </dialog>
 <dialog id="presetBox" aria-labelledby="preTitle">
   <h2 id="preTitle">My presets</h2>

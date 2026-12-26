@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("moreBox").open || $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -40,6 +40,7 @@ function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
 /* ---------- pixel icons ---------- */
 const ICONS = {
+  booth: ".#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######.",
   camera: "........./..###..../#########/#...#...#/#..#.#..#/#..#.#..#/#...#...#/#########/.........",
   crop: ".#......./.#......./########./.#.....#./.#.....#./.#.....#./.########/.......#./.......#.",
   turnLeft: "..#....../.##....../######.../.##...##./..#....##/.......##/.......##/......##./..#####..",
@@ -503,7 +504,14 @@ async function startMic() {
     toast("Microphone is off, so videos will have no sound.");
   }
 }
-document.querySelectorAll("#modes button").forEach(b => b.onclick = async () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; document.querySelectorAll("#modes button").forEach(o => o.setAttribute("aria-pressed", o === b)); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : st.mode === "astro" ? "Start the long exposure" : "Take a pix"); showAdj(st.mode === "pro"); syncShot(); syncAstro();
+const modeBtns = document.querySelectorAll("#modes [data-mode], #moreModes [data-mode]");
+/* Pix and Video are always in front. Every other mode is a tile in More, whose button shows the one in use. */
+$("moreBtn").onclick = () => { if (rec || snapping) return; if (counting) countCancel = true; sfx.click(); setMenu(false); $("moreBox").showModal(); syncVolumeShutter(); };
+$("moreClose").onclick = () => { sfx.click(); $("moreBox").close(); };
+$("moreBox").onclick = e => { if (e.target !== $("moreBox")) return; const r = $("moreBox").getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $("moreBox").close(); };
+$("moreBox").onclose = () => { syncVolumeShutter(); dirty = true; };
+function syncMore() { const b = document.querySelector("#moreModes [aria-pressed=true] b"), m = $("moreBtn"); m.textContent = b ? b.textContent : "More"; m.setAttribute("aria-pressed", !!b); m.setAttribute("aria-label", b ? b.textContent + " mode. More modes" : "More modes"); }
+modeBtns.forEach(b => b.onclick = async () => { if (rec || snapping) return; if ($("moreBox").open) $("moreBox").close(); if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; modeBtns.forEach(o => o.setAttribute("aria-pressed", o === b)); syncMore(); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : st.mode === "astro" ? "Start the long exposure" : "Take a pix"); showAdj(st.mode === "pro"); syncShot(); syncAstro();
   applyFps(); syncRawCam(); dirty = true;
   if (st.mode !== "video") return stopMic(); startMic(); });
 
@@ -1073,7 +1081,7 @@ window.__pixelrBack = () => {
   if ($("updBox").open) return updater.back();
   if ($("layBox").open) { layout.shut(); return true; }
   if ($("cropBox").open) { $("cropBox").close(); return true; }
-  for (const id of ["findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
+  for (const id of ["moreBox", "findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
   if ($("legalBox").open) { $("legalBox").close(); return true; }
@@ -1304,6 +1312,13 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 30,
+    label: "v1.0.30",
+    items: [
+      ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
+    ]
+  },
   {
     build: 29,
     label: "v1.0.29",
