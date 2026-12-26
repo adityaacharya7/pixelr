@@ -54,6 +54,7 @@
   </div>
   <div id="fxname" aria-live="polite"></div>
   <button class="slot text" id="shotChip" hidden></button>
+  <div id="rcSteps" role="group" aria-label="Poses" hidden></div>
   <button class="slot text" id="tex" hidden>Textures</button>
   <button class="slot" id="hueBtn" aria-label="Change this filter's color" aria-expanded="false" aria-controls="huebox" hidden><canvas></canvas></button>
   <div id="count" aria-live="assertive"></div>
@@ -184,6 +185,7 @@
   <button type="button" class="big go" id="rcOwn">Use my own picture</button>
   <input type="file" id="rcFile" accept="image/*" hidden>
   <p id="rcSay" role="status"></p>
+  <div class="rc-seg" id="rcKind" role="group" aria-label="Kind of meme"><button type="button" data-v="all" aria-pressed="true">All</button><button type="button" data-v="many" aria-pressed="false">Several poses</button></div>
   <p id="rcCount" role="status"></p>
   <div id="rcList"></div>
   <a id="rcWeb" class="big" target="_blank" rel="noopener noreferrer" hidden></a>

@@ -3454,3 +3454,69 @@ body.red-light :is(#brand img, #galBtn img) {
     padding: 10px 10px 0;
   }
 }
+
+#rcSteps {
+  position: absolute;
+  left: 12px;
+  top: calc(max(10px, env(safe-area-inset-top)) + 50px);
+  display: flex;
+  gap: 5px;
+  z-index: 2;
+}
+#rcSteps[hidden] {
+  display: none;
+}
+#rcSteps button {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--well);
+  outline: 2px solid rgba(13, 16, 20, 0.8);
+  outline-offset: -2px;
+}
+#rcSteps canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.6;
+}
+#rcSteps :is([aria-current="true"], .done) canvas {
+  opacity: 1;
+}
+#rcSteps .done {
+  outline-color: #58b03c;
+}
+#rcSteps [aria-current="true"] {
+  outline-color: var(--amber);
+}
+#rcKind {
+  margin-top: 14px;
+}
+#rcList [data-poses] {
+  position: relative;
+}
+#rcList [data-poses]::before {
+  content: attr(data-poses);
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 4px 7px;
+  border-radius: 1px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-size: 12px;
+  line-height: 1;
+}
+@media (max-height: 600px) and (orientation: portrait) {
+  #rcSteps {
+    gap: 4px;
+  }
+  #rcSteps button {
+    width: 28px;
+    height: 28px;
+  }
+}
