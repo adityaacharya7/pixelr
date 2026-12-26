@@ -3260,7 +3260,49 @@ body.red-light :is(#brand img, #galBtn img) {
 }
 #rcPick {
   overflow-y: auto;
-  padding: max(12px, env(safe-area-inset-top)) max(16px, calc(50% - 360px)) max(20px, env(safe-area-inset-bottom));
+  padding: 0 max(16px, calc(50% - 360px)) max(20px, env(safe-area-inset-bottom));
+}
+#rcTop {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+  margin: 0 -4px 12px;
+  padding: max(12px, env(safe-area-inset-top)) 4px 10px;
+  background: var(--chassis);
+}
+#rcFind {
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--well);
+  color: var(--ink);
+  font: 500 16px var(--font-ui);
+}
+#rcFind::placeholder {
+  color: var(--ink-dim);
+}
+#rcPick #rcCount {
+  margin: 14px 0 10px;
+  font-size: 14px;
+}
+#rcWeb {
+  display: grid;
+  place-items: center;
+  margin-top: 18px;
+  padding: 0 12px;
+  text-align: center;
+  text-decoration: none;
+}
+#rcPick #rcWeb {
+  color: var(--ink);
+}
+:is(#rcWeb, #rcList button)[hidden] {
+  display: none !important;
 }
 #rcPick header {
   display: flex;
@@ -3282,7 +3324,7 @@ body.red-light :is(#brand img, #galBtn img) {
   color: var(--amber);
 }
 #rcPick #rcSay:empty {
-  margin: 8px 0;
+  margin: 0;
 }
 #rcOwn {
   width: 100%;

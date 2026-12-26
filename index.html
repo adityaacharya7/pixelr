@@ -179,13 +179,16 @@
   <button type="button" class="big plain" id="moreClose">Close</button>
 </dialog>
 <dialog id="rcPick" aria-labelledby="rcTitle">
-  <header><h2 id="rcTitle">Recreate</h2><button type="button" class="slot" id="rcClose" data-i="close" aria-label="Close"></button></header>
-  <p>Pick a picture, copy the pose, and get both side by side.</p>
+  <div id="rcTop"><header><h2 id="rcTitle">Recreate</h2><button type="button" class="slot" id="rcClose" data-i="close" aria-label="Close"></button></header>
+  <form id="rcForm" role="search"><input type="search" id="rcFind" placeholder="Search memes" aria-label="Search memes" autocomplete="off" enterkeyhint="search" maxlength="60"></form></div>
   <button type="button" class="big go" id="rcOwn">Use my own picture</button>
   <input type="file" id="rcFile" accept="image/*" hidden>
   <p id="rcSay" role="status"></p>
+  <p id="rcCount" role="status"></p>
   <div id="rcList"></div>
-  <small>Meme pictures come from <a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a> and belong to their owners. Your pix are never uploaded.</small>
+  <a id="rcWeb" class="big" target="_blank" rel="noopener noreferrer" hidden></a>
+  <p id="rcWebNote" hidden>Save a picture you like there, then come back and tap Use my own picture.</p>
+  <small>Meme pictures come from <a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a> and <a href="https://imgflip.com" target="_blank" rel="noopener noreferrer">Imgflip</a> and belong to their owners. Your pix are never uploaded.</small>
 </dialog>
 <dialog id="rcDone" aria-label="Your recreation">
   <div id="rcFrame"><canvas id="rcView"></canvas></div>

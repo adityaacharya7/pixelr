@@ -1321,7 +1321,7 @@ const CHANGELOG = [
     build: 30,
     label: "v1.0.30",
     items: [
-      ["Recreate:", "A new mode under More. Pick a famous meme or your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it."],
+      ["Recreate:", "A new mode under More. Search hundreds of memes or use your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },
