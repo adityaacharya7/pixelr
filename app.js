@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("moreBox").open || $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("rcPick").open || $("rcDone").open || $("moreBox").open || $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -40,6 +40,8 @@ function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
 /* ---------- pixel icons ---------- */
 const ICONS = {
+  recreate: "####.####/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/####.####",
+  move: "....#..../...###.../....#..../.#..#..#./#########/.#..#..#./....#..../...###.../....#....",
   booth: ".#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######.",
   camera: "........./..###..../#########/#...#...#/#..#.#..#/#..#.#..#/#...#...#/#########/.........",
   crop: ".#......./.#......./########./.#.....#./.#.....#./.#.....#./.########/.......#./.......#.",
@@ -82,7 +84,7 @@ const src = () => st.screen === "image" ? picture : nat.on && st.screen === "cam
 const dims = s => s === vid ? [vid.videoWidth, vid.videoHeight] : [s?.width || 0, s?.height || 0];
 const ready = () => st.screen === "image" ? !!picture : nat.on && st.screen === "camera" ? nat.live : vid.readyState >= 2 && vid.videoWidth > 0;
 const mirrored = () => st.screen === "camera" && st.facing !== "environment" && st.mirror;
-function framing(plain) { const [w, h] = dims(src()); let a = w / h; const want = SHAPES[st.aspect][1] || a;
+function framing(plain) { const [w, h] = dims(src()); let a = w / h; const want = (typeof recreate !== "undefined" && recreate.aspect()) || SHAPES[st.aspect][1] || a;
   let cw = 1, ch = 1; if (want < a) cw = want / a; else ch = a / want; let x = (1 - cw) / 2; let y = (1 - ch) / 2; if (!plain) { const z = digital(), w0 = cw, h0 = ch; cw /= z; ch /= z; x += (w0 - cw) / 2 * (1 + st.pan[0]); y += (h0 - ch) / 2 * (1 + st.pan[1]); } return { aspect: want, crop: mirrored() ? [x + cw, y, -cw, ch] : [x, y, cw, ch] }; }
 
 // gentle automatic levels, eased so video does not flicker (reusable typed array: zero GC)
@@ -253,7 +255,7 @@ function fit() {
     const vw = $("vidWrap");
     if (vw.style.width !== W || vw.style.height !== H) { vw.style.width = W; vw.style.height = H; }
   }
-  $("ghost").style.width = W; $("ghost").style.height = H;
+  $("rcOver").style.width = W; $("rcOver").style.height = H; $("ghost").style.width = W; $("ghost").style.height = H;
   if (typeof drawGrid === "function") drawGrid();
 }
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(measureStage).observe($("stage"));
@@ -431,7 +433,7 @@ function syncVolumeShutter() {
   }
 }
 function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") st.long = previewMax(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
-  syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon(); if (typeof syncShot === "function") syncShot();
+  syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon(); if (typeof syncShot === "function") syncShot(); if (typeof recreate !== "undefined") recreate.sync();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
@@ -511,7 +513,7 @@ $("moreClose").onclick = () => { sfx.click(); $("moreBox").close(); };
 $("moreBox").onclick = e => { if (e.target !== $("moreBox")) return; const r = $("moreBox").getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $("moreBox").close(); };
 $("moreBox").onclose = () => { syncVolumeShutter(); dirty = true; };
 function syncMore() { const b = document.querySelector("#moreModes [aria-pressed=true] b"), m = $("moreBtn"); m.textContent = b ? b.textContent : "More"; m.setAttribute("aria-pressed", !!b); m.setAttribute("aria-label", b ? b.textContent + " mode. More modes" : "More modes"); }
-modeBtns.forEach(b => b.onclick = async () => { if (rec || snapping) return; if ($("moreBox").open) $("moreBox").close(); if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; modeBtns.forEach(o => o.setAttribute("aria-pressed", o === b)); syncMore(); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : st.mode === "astro" ? "Start the long exposure" : "Take a pix"); showAdj(st.mode === "pro"); syncShot(); syncAstro();
+modeBtns.forEach(b => b.onclick = async () => { if (rec || snapping) return; if ($("moreBox").open) $("moreBox").close(); if (counting) countCancel = true; sfx.click(); st.mode = body.dataset.mode = b.dataset.mode; modeBtns.forEach(o => o.setAttribute("aria-pressed", o === b)); syncMore(); $("shutter").setAttribute("aria-label", st.mode === "video" ? "Record video" : st.mode === "booth" ? "Start 4-shot photo booth" : st.mode === "astro" ? "Start the long exposure" : "Take a pix"); showAdj(st.mode === "pro"); syncShot(); syncAstro(); recreate.sync();
   applyFps(); syncRawCam(); dirty = true;
   if (st.mode !== "video") return stopMic(); startMic(); });
 
@@ -686,7 +688,7 @@ $("recSnap").onclick = () => {
   let made; if (nat.on) made = nat.shoot(st.long, true).done; else { eng.upload(src()); paint(); const c = document.createElement("canvas"); c.width = view.width; c.height = view.height; c.getContext("2d").drawImage(view, 0, 0); made = new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)); }
   savePix(made, stamp() + ".jpg", false, lookName());
 };
-$("shutter").onclick = async () => { if (rec) return stopRec(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (astroOn()) return astroShot(); if (st.timer && !await countdown()) return; st.mode === "video" ? record(false) : photo(); };
+$("shutter").onclick = async () => { if (rec) return stopRec(); if (st.trail) return st.trail.stop(true); if (counting) { countCancel = true; sfx.click(); return; } if (snapping || !ready()) return; if (st.mode === "booth") return booth(); if (astroOn()) return astroShot(); if (st.timer && !await countdown()) return; if (st.mode === "recreate") return recreate.shoot(); st.mode === "video" ? record(false) : photo(); };
 $("save").onclick = () => { if (rec) { rec.cancelled = true; rec.stop(); } else st.screen === "image" ? photo() : record(true); };
 
 let starting = false;
@@ -1081,7 +1083,7 @@ window.__pixelrBack = () => {
   if ($("updBox").open) return updater.back();
   if ($("layBox").open) { layout.shut(); return true; }
   if ($("cropBox").open) { $("cropBox").close(); return true; }
-  for (const id of ["moreBox", "findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
+  for (const id of ["rcDone", "rcPick", "moreBox", "findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
   if ($("legalBox").open) { $("legalBox").close(); return true; }
@@ -1316,6 +1318,7 @@ const CHANGELOG = [
     build: 30,
     label: "v1.0.30",
     items: [
+      ["Recreate:", "A new mode under More. Pick a famous meme or your own picture, line yourself up with it on the camera, and get both side by side."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },

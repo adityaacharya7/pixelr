@@ -25,6 +25,7 @@ const files = [
   "updater.js",
   "layout.js",
   "crop.js",
+  "recreate.js",
   "wheel.js",
   "viewer.js",
   "camera.js",

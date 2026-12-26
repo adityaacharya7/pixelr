@@ -1,7 +1,7 @@
 // Works offline: cache-first for static fonts/icons, network-first for app code.
-const NAME = "pixelr-52", FILES = ["./", "index.html", "terms.html", "privacy.html", "style.css", "effects.js", "looks.js", "films.js", "presets.js", "packs.js", "build-info.js", "sfx.js", "native.js", "app.js", "mp4.js", "gallery.js", "viewer.js", "extras.js", "astro.js", "updater.js", "layout.js", "crop.js", "wheel.js", "camera.js", "manifest.webmanifest", "pixelr-180.png", "pixelr-192.png", "pixelr-512.png", "fonts/silkscreen-400-latin.woff2", "fonts/silkscreen-700-latin.woff2", "fonts/chakra-petch-400-latin.woff2", "fonts/chakra-petch-700-latin.woff2"];
+const NAME = "pixelr-52", FILES = ["./", "index.html", "terms.html", "privacy.html", "style.css", "effects.js", "looks.js", "films.js", "presets.js", "packs.js", "build-info.js", "sfx.js", "native.js", "app.js", "mp4.js", "gallery.js", "viewer.js", "extras.js", "astro.js", "updater.js", "layout.js", "crop.js", "recreate.js", "wheel.js", "camera.js", "manifest.webmanifest", "pixelr-180.png", "pixelr-192.png", "pixelr-512.png", "fonts/silkscreen-400-latin.woff2", "fonts/silkscreen-700-latin.woff2", "fonts/chakra-petch-400-latin.woff2", "fonts/chakra-petch-700-latin.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== NAME).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== NAME && n !== "pixelr-memes").map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   const u = new URL(e.request.url);

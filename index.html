@@ -19,6 +19,7 @@
   <div id="vidWrap" aria-hidden="true"><video id="vid" playsinline muted></video></div>
   <canvas id="view"></canvas>
   <canvas id="ghost" aria-hidden="true" hidden></canvas>
+  <div id="rcOver" hidden><canvas id="rcGhost" aria-hidden="true"></canvas></div>
   <svg id="grid" aria-hidden="true"></svg>
   <div id="screenFlash" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
@@ -82,6 +83,12 @@
     </div>
   </div>
   <div id="astroBox"><button type="button" id="skyFold" aria-expanded="true" aria-controls="skyRows"><span id="skySum"></span><i aria-hidden="true"></i></button><div id="skyRows"></div><small id="skyNote"></small></div>
+  <div id="rcBox" role="group" aria-label="Recreate" hidden>
+    <button type="button" id="rcChange"><canvas id="rcFace"></canvas></button>
+    <label><span>Overlay</span><input type="range" class="sky-range" id="rcStrength" min="0" max="100"></label>
+    <button type="button" class="slot" id="rcFlip" data-i="mirror" aria-label="Flip the overlay" aria-pressed="false"></button>
+    <button type="button" class="slot" id="rcMove" data-i="move" aria-label="Move or resize the overlay" aria-pressed="false"></button>
+  </div>
   <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="video" aria-pressed="false">Video</button><button id="moreBtn" aria-pressed="false" aria-haspopup="dialog">More</button></div>
   <div id="actions">
     <button class="slot lg" id="galBtn" data-i="gallery" aria-label="Your pix"></button>
@@ -164,11 +171,29 @@
 <dialog id="moreBox" aria-labelledby="moreTitle">
   <h2 id="moreTitle">More modes</h2>
   <div id="moreModes">
+    <button type="button" data-mode="recreate" aria-pressed="false"><i data-i="recreate"></i><b>Recreate</b><small>Pose like a famous meme</small></button>
     <button type="button" data-mode="booth" aria-pressed="false"><i data-i="booth"></i><b>Booth</b><small>Four pix in one strip</small></button>
     <button type="button" data-mode="pro" aria-pressed="false"><i data-i="sliders"></i><b>Pro</b><small>Manual controls and histogram</small></button>
     <button type="button" data-mode="astro" aria-pressed="false"><i data-i="star"></i><b>Astro</b><small>Stars and star trails at night</small></button>
   </div>
   <button type="button" class="big plain" id="moreClose">Close</button>
+</dialog>
+<dialog id="rcPick" aria-labelledby="rcTitle">
+  <header><h2 id="rcTitle">Recreate</h2><button type="button" class="slot" id="rcClose" data-i="close" aria-label="Close"></button></header>
+  <p>Pick a picture, copy the pose, and get both side by side.</p>
+  <button type="button" class="big go" id="rcOwn">Use my own picture</button>
+  <input type="file" id="rcFile" accept="image/*" hidden>
+  <p id="rcSay" role="status"></p>
+  <div id="rcList"></div>
+  <small>Meme pictures come from <a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a> and belong to their owners. Your pix are never uploaded.</small>
+</dialog>
+<dialog id="rcDone" aria-label="Your recreation">
+  <div id="rcFrame"><canvas id="rcView"></canvas></div>
+  <div id="rcTools">
+    <div class="rc-row"><span>Layout</span><div class="rc-seg" id="rcSides"><button type="button" data-v="side">Side by side</button><button type="button" data-v="stack">Top &amp; bottom</button></div></div>
+    <div class="rc-row"><span>Border</span><div class="rc-seg" id="rcLines"><button type="button" data-v="none">None</button><button type="button" data-v="white">White</button><button type="button" data-v="black">Black</button></div></div>
+    <div class="row"><button type="button" class="big" id="rcAgain">Retake</button><button type="button" class="big go" id="rcKeep">Keep it</button></div>
+  </div>
 </dialog>
 <dialog id="presetBox" aria-labelledby="preTitle">
   <h2 id="preTitle">My presets</h2>
@@ -305,6 +330,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="recreate.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
 </body>
 </html>
