@@ -308,7 +308,7 @@ function thumbs() {
     if (!eng.warm(fx)) { queue.push(b); return; }
     const f = framing(), [w, h] = dims(src()), a = w / h;
     const s = a > 1 ? [1 / a, 1] : [1, a], m = f.crop[2] < 0;
-    const cols = fx.snap === "block" ? 12 : fx.snap === "text" ? 16 : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .28)) : 100;
+    const cols = fx.snap === "block" ? 12 : fx.snap === "text" ? 16 : fx.lens ? fx.cols[1] : fx.cols ? Math.max(8, Math.round(fx.cols[1] * .28)) : 100;
     const own = fx.adj && adjust({ ...S0, ...fx.adj });
     paint({ fx, thumb: true, thumbBtn: b, fixed: null, long: 96, cols, ...own, aspect: 1, crop: [m ? .5 + s[0] / 2 : .5 - s[0] / 2, .5 - s[1] / 2, m ? -s[0] : s[0], s[1]] });
     return;
@@ -1324,6 +1324,8 @@ const CHANGELOG = [
     items: [
       ["Pose Lab:", "A new mode under More. Pick one of 100 aesthetic solo poses, from wall leans and squats to mirror pix, and its outline appears over the camera. Drag, pinch or turn it into place, line yourself up, shoot, and compare. Works without internet, and the outline is never in your pix unless you choose to save it."],
       ["Recreate:", "A new mode under More. Search hundreds of memes or use your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it. Memes with several panels are shot one pose at a time and put back together with you in them."],
+      ["Fisheye filter:", "In the new Lens group: a round, bulging skate video look. Strength changes how much it bends, and Size changes how big the circle is."],
+      ["Miniature world filter:", "Also in Lens: makes real streets and crowds look like tiny models. Shoot from high up and keep your subject in the sharp strip across the middle. Size makes the strip taller."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },

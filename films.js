@@ -199,7 +199,28 @@ FX.push(
 );
 for (const [id, cat] of [["digicam", "Digicam"], ["party", "Digicam"], ["instant", "Nostalgia"], ["sepia", "Nostalgia"], ["leak", "Nostalgia"], ["super8", "Nostalgia"]]) fxById(id).cat = cat;
 fxById("sepia").name = "Sepia print"; fxById("instant").name = "Instant pix";
-CATS.splice(0, CATS.length, "Digicam", "Film", "Movies", "Nostalgia", "Aesthetic", "Modes", "Retro", "Blocks", "Letters", "Print");
+/* ---------- lenses ---------- */
+/* lens: 1 means Strength (M) and Size change the lens itself, inside the filter. Fading a bent picture over a straight one would show everything twice.
+   For these, R.x/C.x is only a number from 20 (Size 100) to 80 (Size 0), not a grid. */
+const FISH = 1.15; // half the angle the glass takes in at full strength
+FX.push(
+  // straight lines bow outwards and the middle swells, inside a round glass. The farthest corner still in the circle maps to itself, so it never reads past the picture
+  { id: "fisheye", name: "Fisheye", cat: "Lens", lens: 1, cols: [20, 50, 80], code: `vec3 fx(vec2 p){vec2 h=R*.5,z=p-h;float hd=length(h),G=mix(hd*1.02,min(h.x,h.y)*.98,clamp((R.x/C.x-20.)/60.,0.,1.)),m=min(G,hd),A=max(.001,${FISH}*M);
+    float r=length(z),q=r/G,a=min(q*A,1.45),s=m/tan(m/G*A)*tan(a)/max(r,.01),w=max(1.,m/tan(m/G*A)*A/G/pow(cos(a),2.));vec2 d=z*s;float e=.014*q*q*q*M;
+    vec3 k=vec3(S(h+d*(1.-e),w).r,S(h+d,w).g,S(h+d*(1.+e),w).b);k=mix(k,smoothstep(0.,1.,k),.3*M);k=max(mix(vec3(L(k)),k,1.+.15*M),0.);k*=1.-.75*M*pow(min(q,1.),7.);
+    float o=1.5/G;vec3 rim=vec3(.05,.07,.12)*smoothstep(1.035,1.,q)*(.4+.6*abs(z.y)/max(r,.01));return mix(k,rim,smoothstep(1.-o,1.+o,q)*smoothstep(0.,.5,M));}` },
+  // a real place that looks like a model: only a strip stays sharp, as if seen from very close, and the colors are as bright as fresh paint
+  { id: "mini", name: "Miniature world", cat: "Lens", lens: 1, cols: [20, 50, 80], code: `vec3 fx(vec2 p){float b=mix(.21,.05,clamp((R.x/C.x-20.)/60.,0.,1.)),f=smoothstep(b,b+.34,abs(p.y/R.y-.54)),r=f*M*min(R.x,R.y)*.032;vec3 k=S(p,1.);
+    if(r>.7){vec3 t=k;float n=1.;for(int i=1;i<30;i++){float j=float(i),d=sqrt(j/29.)*r,a=j*2.39996;vec3 s=S(p+vec2(cos(a),sin(a))*d,r*.42);float w=1.+2.5*smoothstep(.72,1.,L(s));t+=s*w;n+=w;}k=mix(k,t/n,smoothstep(.7,1.6,r));}
+    float hi=max(k.r,max(k.g,k.b)),sat=(hi-min(k.r,min(k.g,k.b)))/max(hi,.02);vec3 c=max(mix(vec3(L(k)),k,1.+.75*(1.-sat)*(1.-sat*.5)),0.);c=min(c*1.05+.012,1.); // dull colors get the most, strong ones stay as they are
+    c=mix(c,c*c*(3.-2.*c),.45)*vec3(1.03,1.005,.96);return mix(k,c,M);}` },
+);
+/** Where a spot on the bent picture really is in the camera's picture; both 0-1. Same sums as the fisheye filter above. */
+function unbend(x, y, ratio, cols, strength) {
+  const hx = ratio / 2, zx = (x - .5) * ratio, zy = y - .5, hd = Math.hypot(hx, .5), t = Math.min(1, Math.max(0, (cols - 20) / 60)), G = hd * 1.02 * (1 - t) + Math.min(hx, .5) * .98 * t;
+  const m = Math.min(G, hd), A = Math.max(.001, FISH * strength), r = Math.min(Math.hypot(zx, zy), m) || 1e-6, s = m / Math.tan(m / G * A) * Math.tan(r / G * A) / r; return [.5 + zx * s / ratio, .5 + zy * s];
+}
+CATS.splice(0, CATS.length, "Digicam", "Lens", "Film", "Movies", "Nostalgia", "Aesthetic", "Modes", "Retro", "Blocks", "Letters", "Print");
 /* ---------- filters the color wheel can recolor ---------- */
 /* own is the color the filter starts with. "turn" moves every color round the wheel together, "tint" colors a grey picture and keeps its whites, "light" colors the light itself, "mono" makes a colorful picture one color. */
 const WHEEL = { amber: ["turn", 35], term: ["turn", 135], rain: ["turn", 137], nv: ["turn", 134], pocket: ["turn", 83], vector: ["turn", 160], synth: ["turn", 336], neon: ["turn", 343], cyber: ["turn", 325],

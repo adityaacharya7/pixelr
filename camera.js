@@ -140,7 +140,8 @@ for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, 
 stageEl.addEventListener("wheel", e => { e.preventDefault(); if (!ready() || st.trail) return; zoomRun++; setZoom(st.zoom * Math.exp(-e.deltaY * .0016)); }, { passive: false });
 
 let focusT, meterT;
-function focusAt(X, Y) { const r = view.getBoundingClientRect(), a = (X - r.left) / r.width, b = (Y - r.top) / r.height; if (a < 0 || b < 0 || a > 1 || b > 1) return;
+function focusAt(X, Y) { const r = view.getBoundingClientRect(); let a = (X - r.left) / r.width, b = (Y - r.top) / r.height; if (a < 0 || b < 0 || a > 1 || b > 1) return;
+  if (st.fx.base === "fisheye" || st.fx.id === "fisheye") [a, b] = unbend(a, b, r.width / r.height, colsFor(st.fx), st.strength / 100);
   sfx.focus(); focusLiveUntil = performance.now() + 4000;
   const s = stageEl.getBoundingClientRect(), box = $("focus"), c = framing().crop, x = c[0] + a * c[2], y = c[1] + b * c[3]; box.style.left = X - s.left + "px"; box.style.top = Y - s.top + "px"; box.classList.remove("exp-drag", "on"); void box.offsetWidth; box.classList.add("on"); clearTimeout(focusT);
   // brighten or darken for the tapped spot, unless the camera can do that itself

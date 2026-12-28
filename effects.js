@@ -315,7 +315,7 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
     gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i));
     return { p, u, hasBlocks: !!(u.blocks || u.blockLut), hasEmoji: !!(u.emoji || u.emojiLut), hasChars: !!u.chars }; }
-  fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);if(M<.999)c=mix(S(p,1.),c,M);if(flareAmt>0.)c=1.-(1.-c)*(1.-lensFlare(p));outc=vec4(c,1);}"; }
+  fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);" + (fx.lens ? "" : "if(M<.999)c=mix(S(p,1.),c,M);") + "if(flareAmt>0.)c=1.-(1.-c)*(1.-lensFlare(p));outc=vec4(c,1);}"; }
   prog(fx) { const hit = this.progs[fx.code]; if (hit) return hit; const job = this.pend[fx.code]; delete this.pend[fx.code]; return this.progs[fx.code] = this.link(job ? "" : this.fxSource(fx), job); }
   /* true once a look can be drawn without freezing the live picture; otherwise compiles it in the background */
   warm(fx) { const gl = this.gl; if (!this.par) return true; let ok = true;
