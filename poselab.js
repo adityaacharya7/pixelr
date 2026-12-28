@@ -2,7 +2,7 @@
 /* ---------- Pose Lab: pick a pose, line up with its outline on the camera, shoot, and compare. The outline lies above the camera and is never in the pix, unless you ask for it ---------- */
 const poselab = (() => {
   const pick = $("plPick"), done = $("plDone"), over = $("plOver"), fig = $("plFig"), on = () => st.mode === "pose" && st.screen === "camera", limit = (v, a, b) => Math.max(a, Math.min(b, v));
-  const CATS = [["all", "All"], ["standing", "Standing"], ["sitting", "Sitting"], ["portraits", "Portraits"], ["selfies", "Selfies"], ["street", "Street"], ["couples", "Couples"], ["group", "Group"], ["dynamic", "Dynamic"], ["creative", "Creative"]], INKS = { white: "#ffffff", black: "#111418", red: "#ff4438", green: "#4be05a" }, LINE = 2.8; // LINE: how thick the outline looks on the screen
+  const CATS = [["all", "All"], ["street", "Street"], ["low", "Squat & floor"], ["sit", "Sitting"], ["mirror", "Mirror"], ["close", "Close-up"], ["move", "Motion"]], INKS = { white: "#ffffff", black: "#111418", red: "#ff4438", green: "#4be05a" }, LINE = 2.8; // LINE: how thick the outline looks on the screen
   let pose = null, cat = "all", tool = "fade", mine = null, look = "", show = "line", where = home();
   let fade = 80, ink = "white"; try { fade = limit(+localStorage.plFade || 80, 10, 100); if (INKS[localStorage.plInk]) ink = localStorage.plInk; } catch { }
   function home() { return { x: 0, y: 0, k: 1, r: 0, flip: false }; } // x, y: how far it was moved, as a part of the picture. k: size. r: turn, in degrees

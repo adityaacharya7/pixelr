@@ -1322,7 +1322,7 @@ const CHANGELOG = [
     build: 30,
     label: "v1.0.30",
     items: [
-      ["Pose Lab:", "A new mode under More. Pick one of 110 poses and its outline appears over the camera. Drag, pinch or turn it into place, line yourself up, shoot, and compare. Works without internet, and the outline is never in your pix unless you choose to save it."],
+      ["Pose Lab:", "A new mode under More. Pick one of 100 aesthetic solo poses, from wall leans and squats to mirror pix, and its outline appears over the camera. Drag, pinch or turn it into place, line yourself up, shoot, and compare. Works without internet, and the outline is never in your pix unless you choose to save it."],
       ["Recreate:", "A new mode under More. Search hundreds of memes or use your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it. Memes with several panels are shot one pose at a time and put back together with you in them."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
