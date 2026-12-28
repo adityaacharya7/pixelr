@@ -20,6 +20,7 @@
   <canvas id="view"></canvas>
   <canvas id="ghost" aria-hidden="true" hidden></canvas>
   <div id="rcOver" hidden><canvas id="rcGhost" aria-hidden="true"></canvas></div>
+  <div id="plOver" hidden><canvas id="plFig" aria-hidden="true"></canvas></div>
   <svg id="grid" aria-hidden="true"></svg>
   <div id="screenFlash" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
@@ -89,6 +90,14 @@
     <div class="rc-seg" id="rcHow" role="group" aria-label="Show the picture"><button type="button" data-v="over">Overlay</button><button type="button" data-v="side">Side by side</button><button type="button" data-v="stack">Above</button></div>
     <button type="button" class="slot" id="rcFlip" data-i="mirror" aria-label="Flip the picture" aria-pressed="false"></button>
     <div id="rcLay"><label><span>Strength</span><input type="range" class="sky-range" id="rcStrength" min="0" max="100"></label><button type="button" class="slot" id="rcMove" data-i="move" aria-label="Move or resize the overlay" aria-pressed="false"></button></div>
+  </div>
+  <div id="plBox" role="group" aria-label="Pose Lab" hidden>
+    <button type="button" id="plChange"><canvas id="plFace"></canvas></button>
+    <div class="rc-seg" id="plTools" role="group" aria-label="Adjust the outline"><button type="button" data-v="fade">Opacity</button><button type="button" data-v="size">Size</button><button type="button" data-v="turn">Turn</button><button type="button" data-v="ink">Color</button></div>
+    <button type="button" class="slot" id="plFlip" data-i="mirror" aria-label="Flip the pose" aria-pressed="false"></button>
+    <div id="plRow"><div id="plSlide"><input type="range" class="sky-range" id="plRange"><output id="plVal" for="plRange"></output></div>
+      <div id="plInks" role="group" aria-label="Outline color" hidden><button type="button" data-v="white" aria-label="White"></button><button type="button" data-v="black" aria-label="Black"></button><button type="button" data-v="red" aria-label="Red"></button><button type="button" data-v="green" aria-label="Green"></button></div>
+      <button type="button" class="slot text" id="plReset" aria-label="Put the outline back">Reset</button></div>
   </div>
   <div id="modes"><button data-mode="photo" aria-pressed="true">Pix</button><button data-mode="video" aria-pressed="false">Video</button><button id="moreBtn" aria-pressed="false" aria-haspopup="dialog">More</button></div>
   <div id="actions">
@@ -173,6 +182,7 @@
   <h2 id="moreTitle">More modes</h2>
   <div id="moreModes">
     <button type="button" data-mode="recreate" aria-pressed="false"><i data-i="recreate"></i><b>Recreate</b><small>Pose like a famous meme</small></button>
+    <button type="button" data-mode="pose" aria-pressed="false"><i data-i="pose"></i><b>Pose Lab</b><small>Outlines that show you how to pose</small></button>
     <button type="button" data-mode="booth" aria-pressed="false"><i data-i="booth"></i><b>Booth</b><small>Four pix in one strip</small></button>
     <button type="button" data-mode="pro" aria-pressed="false"><i data-i="sliders"></i><b>Pro</b><small>Manual controls and histogram</small></button>
     <button type="button" data-mode="astro" aria-pressed="false"><i data-i="star"></i><b>Astro</b><small>Stars and star trails at night</small></button>
@@ -191,6 +201,20 @@
   <a id="rcWeb" class="big" target="_blank" rel="noopener noreferrer" hidden></a>
   <p id="rcWebNote" hidden>Save a picture you like there, then come back and tap Use my own picture.</p>
   <small>Meme pictures come from <a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a> and <a href="https://imgflip.com" target="_blank" rel="noopener noreferrer">Imgflip</a> and belong to their owners. Your pix are never uploaded.</small>
+</dialog>
+<dialog id="plPick" aria-labelledby="plTitle">
+  <div id="plTop"><header><h2 id="plTitle">Pose Lab</h2><button type="button" class="slot" id="plClose" data-i="close" aria-label="Close"></button></header>
+  <div id="plCats" role="group" aria-label="Kind of pose"></div></div>
+  <p id="plCount" role="status"></p>
+  <div id="plList"></div>
+</dialog>
+<dialog id="plDone" aria-label="Compare with the pose">
+  <div id="plFrame"><canvas id="plView"></canvas></div>
+  <div id="plActs">
+    <div class="rc-seg" id="plShow" role="group" aria-label="Compare"><button type="button" data-v="line">Outline</button><button type="button" data-v="both">Side by side</button><button type="button" data-v="pix">Just the pix</button></div>
+    <label id="plSaveRow"><span id="plSaveWhat">Save with the outline</span><input type="checkbox" role="switch" class="sw" id="plKeepLine"></label>
+    <div class="row"><button type="button" class="big" id="plAgain">Retake</button><button type="button" class="big go" id="plKeep">Keep it</button></div>
+  </div>
 </dialog>
 <dialog id="rcDone" aria-label="Your recreation">
   <div id="rcFrame"><canvas id="rcView"></canvas></div>
@@ -335,6 +359,6 @@
 </dialog>
 <input type="file" id="packFile" hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="recreate.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="recreate.js"></script><script src="poses.js"></script><script src="poselab.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
 </body>
 </html>
