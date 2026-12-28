@@ -236,6 +236,13 @@ FX.push(
   { id: "hearts", name: "Heart lights", cat: "Lens", lens: 1, cols: [20, 50, 80], glow: [LIGHTS, SMOOTH, PEAKS("mix(36.,10.,size01())*1.45", "mix(36.,10.,size01())*.22"), { lens: 1, code: NEAR + `vec3 fx(vec2 p){float r=mix(36.,10.,size01())*min(R.x,R.y)/400.,w=max(1.,r*.25);vec3 t=vec3(0);${HEART}
     float m=dotW(r*.22);t*=r*r*.0225/(m*m);return (1.-exp(-t*1.7))*mix(vec3(1),vec3(1.,.40,.60),.6);}` }],
     code: `vec3 fx(vec2 p){return 1.-(1.-S(p,1.))*(1.-texture(glowTex,p/R).rgb*.9*M);}` },
+  // a mist filter on the lens: light spills softly out of everything bright, shadows lift a little and skin turns smooth, but edges stay sharp underneath.
+  // First what is bright, then that spread out at three widths. A bright scene gets less, or a day sky would wash it all out
+  { id: "mist", name: "Dreamy glow", cat: "Lens", lens: 1, cols: [20, 50, 80], glow: [{ lens: 1, code: `vec3 fx(vec2 p){vec2 z=vec2(textureSize(src,0));float x=z.x/R.x;vec3 a=textureLod(src,p/R,log2(max(x,1.))).rgb;float v=max(a.r,max(a.g,a.b))*.6+L(a)*.4;return a*smoothstep(.30,.95,v);}` },
+    { lens: 1, code: NEAR + `vec3 blur(vec2 p,float e){float W=0.;vec3 t=vec3(0);for(int y=-2;y<3;y++)for(int x=-2;x<3;x++){float w=exp(-float(x*x+y*y)*.32);t+=G(p+vec2(x,y)*e,e*1.2)*w;W+=w;}return t/W;}
+    vec3 fx(vec2 p){float s=mix(1.9,.45,size01())*U();return blur(p,max(1.,2.5*s))*.34+blur(p,8.*s)*.36+blur(p,22.*s)*.42+(h21(p)-.5)/255.;}` }],
+    code: `vec3 fx(vec2 p){float u=min(R.x,R.y)/400.,day=L(S(R*.5,max(R.x,R.y)));vec3 k=S(p,1.),b=vec3(0);for(int i=0;i<4;i++)b+=S(p+vec2(i<2?-1.:1.,i%2==0?-1.:1.)*1.3*u,1.6*u);
+    k=mix(k,b*.25,.36*M);vec3 g=texture(glowTex,p/R).rgb*vec3(1.05,1.,.96);k=k*(1.-.07*M)+vec3(.026,.021,.024)*M;return 1.-(1.-k)*(1.-min(g*mix(1.9,.55,smoothstep(.12,.6,day)),1.)*M);}` },
   // a real place that looks like a model: only a strip stays sharp, as if seen from very close, and the colors are as bright as fresh paint
   { id: "mini", name: "Miniature world", cat: "Lens", lens: 1, cols: [20, 50, 80], code: `vec3 fx(vec2 p){float b=mix(.21,.05,clamp((R.x/C.x-20.)/60.,0.,1.)),f=smoothstep(b,b+.34,abs(p.y/R.y-.54)),r=f*M*min(R.x,R.y)*.032;vec3 k=S(p,1.);
     if(r>.7){vec3 t=k;float n=1.;for(int i=1;i<30;i++){float j=float(i),d=sqrt(j/29.)*r,a=j*2.39996;vec3 s=S(p+vec2(cos(a),sin(a))*d,r*.42);float w=1.+2.5*smoothstep(.72,1.,L(s));t+=s*w;n+=w;}k=mix(k,t/n,smoothstep(.7,1.6,r));}

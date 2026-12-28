@@ -1328,6 +1328,7 @@ const CHANGELOG = [
       ["Miniature world filter:", "Also in Lens: makes real streets and crowds look like tiny models. Shoot from high up and keep your subject in the sharp strip across the middle. Size makes the strip taller."],
       ["Star lights filter:", "In Lens: every small light throws a sparkling star. Best at night, with street lights, candles or fairy lights. Size sets how long the rays are."],
       ["Heart lights filter:", "In Lens: every small light turns into a soft heart. Size sets how big they are."],
+      ["Dreamy glow filter:", "In Lens: a soft mist over the lens. Lights glow, skin turns smooth, and the picture stays sharp underneath. Works day and night. Size sets how far the glow spreads."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },

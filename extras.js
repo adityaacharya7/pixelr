@@ -11,7 +11,7 @@ const TAGS = {
   "green": "mv_matrix mv_fallenangels mv_shapeofwater f_green400 matcha pocket nv d_nightshot term rain mv_midsommar",
   "pink purple magenta": "d_pink pastel f_purple mv_neondemon mv_mandy mv_budapest mv_euphoria mv_cyberpunk synth",
   "red": "ruby f_redscale mv_godforgives mv_moodforlove mv_hero mv_sincity mv_mandy mv_akira",
-  "soft bright dreamy glow": "dreamy pastel mv_midsommar mv_euphoria f_slide100 f_portrait160",
+  "soft bright dreamy glow mist haze bloom": "mist dreamy pastel mv_midsommar mv_euphoria f_slide100 f_portrait160",
   "minecraft blocks pixel": "craft painting build pocket bit8 bit16 pixart", "game cartoon anime drawing outline comic": "pixart",
   "vhs tape video camera": "vhs d_minidv d_handheld super8", "seven": "mv_se7en", "kodak fuji": "f_gold f_portrait400 f_velvet f_ultra f_cine800",
   "gopro skate round wide bulge": "fisheye", "sparkle starburst cross twinkle glitter bling": "stars", "love romantic valentine bokeh pink": "hearts", "tilt shift tiltshift tiny toy model small diorama blur": "mini",
