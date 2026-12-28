@@ -592,7 +592,7 @@ const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, "0");
 async function snapCanvas(longSize, quick = false, plain = false) {
   const s = src();
   const flashOn = st.screen === "camera" && st.facing === "user" && st.screenFlash && !hasHwTorch;
-  if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); }
+  if (flashOn) { $("screenFlash").classList.add("on"); await wait(220); if (!ready()) { $("screenFlash").classList.remove("on"); throw Error("the camera closed during the flash"); } }
   sfx.shutter();
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
   const c = document.createElement("canvas");
@@ -624,7 +624,7 @@ async function photo() { if (snapping || !ready()) return; if (shotOn()) return 
     const s = src(), [w, h] = dims(s), name = stamp() + ".jpg", look = lookName();
     // a camera pix goes straight to the gallery button, unless Settings says to open each one
     const open = st.screen !== "camera" ? undefined : st.review;
-    const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax, true);
+    const c = await snapCanvas(st.fx.id === "none" ? (nat.on && st.screen === "camera" ? 2560 : Math.max(w, h)) : st.photoMax, true).catch(e => { console.error(e); toast("That pix couldn't be taken. Try again.", 2400); }); if (!c) return;
     const job = savePix(c.done || new Promise(r => c.toBlob(r, "image/jpeg", .94)).finally(() => freeCanvas(c)), name, open, look);
     // when nothing covers the camera, the next pix can be taken while this one saves; three at once is all a phone's memory should hold
     if ((open ?? !autoSave) || saving >= 3) await job;
@@ -1326,6 +1326,8 @@ const CHANGELOG = [
       ["Recreate:", "A new mode under More. Search hundreds of memes or use your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it. Memes with several panels are shot one pose at a time and put back together with you in them."],
       ["Fisheye filter:", "In the new Lens group: a round, bulging skate video look. Strength changes how much it bends, and Size changes how big the circle is."],
       ["Miniature world filter:", "Also in Lens: makes real streets and crowds look like tiny models. Shoot from high up and keep your subject in the sharp strip across the middle. Size makes the strip taller."],
+      ["Star lights filter:", "In Lens: every small light throws a sparkling star. Best at night, with street lights, candles or fairy lights. Size sets how long the rays are."],
+      ["Heart lights filter:", "In Lens: every small light turns into a soft heart. Size sets how big they are."],
       ["Simpler mode bar:", "Pix and Video stay in front. Booth, Pro and Astro are now under More, and new modes will be added there too."]
     ]
   },

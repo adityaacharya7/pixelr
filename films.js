@@ -203,12 +203,39 @@ fxById("sepia").name = "Sepia print"; fxById("instant").name = "Instant pix";
 /* lens: 1 means Strength (M) and Size change the lens itself, inside the filter. Fading a bent picture over a straight one would show everything twice.
    For these, R.x/C.x is only a number from 20 (Size 100) to 80 (Size 0), not a grid. */
 const FISH = 1.15; // half the angle the glass takes in at full strength
+// finds the lights: spots brighter than the area around them, so a white sky or wall gives nothing. The color is kept at full brightness
+const LIGHTS = { lens: 1, code: `float V(vec3 c){return max(c.r,max(c.g,c.b))*.6+L(c)*.4;}
+vec3 fx(vec2 p){vec2 z=vec2(textureSize(src,0));float x=z.x/R.x,m=min(R.x,R.y)*x;p*=x;vec3 a=textureLod(src,p/z,log2(max(x,1.))).rgb;float v=V(a),w=V(textureLod(src,p/z,log2(m*.10)).rgb);
+return a/max(max(a.r,max(a.g,a.b)),.05)*smoothstep(.36,.58,v-w)*smoothstep(.62,.88,v);}` };
+const NEAR = `vec3 G(vec2 p,float w){return textureLod(glowTex,p/R,log2(max(w,1.))).rgb;}float size01(){return clamp((R.x/C.x-20.)/60.,0.,1.);}
+float U(){return min(R.x,R.y)/400.;}float dotW(float e){return max(1.,floor(e+.5));}`; // dotW: how wide a dot PEAKS draws, given the gap between the samples that will read it. A single pixel would be rounded away
+// a smooth blur, so that each light has exactly one highest point. The ready-made smaller copies of a picture are too blocky for that
+const SMOOTH = { lens: 1, code: NEAR + `vec3 fx(vec2 p){float e=max(1.,min(R.x,R.y)/400.*2.2),W=0.;vec3 t=vec3(0);for(int y=-2;y<3;y++)for(int x=-2;x<3;x++){float w=exp(-float(x*x+y*y)*.36);t+=G(p+vec2(x,y)*e,e)*w;W+=w;}return t/W;}` };
+// keeps one dot per light, the strongest spot within the reach (in 400ths of the width), so a row of bulbs gives separate shapes and not one smear.
+// The wide blur finds the middle of a big light; the last tiny term settles ties. Squares are only compared with squares: a point between two could beat both, and the light would be lost
+const PEAKS = (reach, gap) => ({ lens: 1, code: NEAR + `float m;float B(vec2 p){return L(G(p,m))+L(G(p,min(R.x,R.y)/400.*16.))*.25+dot(p/R,vec2(1.,.37))*.002;}
+vec3 fx(vec2 p){m=dotW((${gap})*U());p=(floor(p/m)+.5)*m;vec3 a=G(p,m);float h=max(a.r,max(a.g,a.b));if(h<.03)return vec3(0);float u=min(R.x,R.y)/400.,b=B(p),d=(${reach})*u;
+for(int i=0;i<48;i++){int k=i/12;float g=float(i)*.5236+float(k)*.26,z=k==0?m:k==1?max(2.*m,d*.3):k==2?max(3.*m,d*.62):max(4.*m,d);vec2 q=(floor((p+vec2(cos(g),sin(g))*z)/m)+.5)*m;if(q!=p&&B(q)>b)return vec3(0);}
+return a/h*(.35+.65*smoothstep(.03,.4,h));}` });
+// samples spread evenly over a heart, written out one by one because graphics chips are slow at reading lists. The rim is brighter, like a real out of focus light
+const HEART = (() => { const g = .15, inside = (x, y) => (x * x + y * y - 1) ** 3 - x * x * y ** 3 < 0; let t = "";
+  for (let j = -11; j < 12; j++) for (let i = -9; i < 10; i++) { const x = (i + (j & 1) * .5) * g, y = j * g * .866; if (inside(x, y)) t += `t+=G(p-r*vec2(${x.toFixed(3)},${(-y).toFixed(3)}),w)*${inside(x * 1.2, y * 1.2) ? ".5" : "1."};`; }
+  return t; })();
 FX.push(
   // straight lines bow outwards and the middle swells, inside a round glass. The farthest corner still in the circle maps to itself, so it never reads past the picture
   { id: "fisheye", name: "Fisheye", cat: "Lens", lens: 1, cols: [20, 50, 80], code: `vec3 fx(vec2 p){vec2 h=R*.5,z=p-h;float hd=length(h),G=mix(hd*1.02,min(h.x,h.y)*.98,clamp((R.x/C.x-20.)/60.,0.,1.)),m=min(G,hd),A=max(.001,${FISH}*M);
     float r=length(z),q=r/G,a=min(q*A,1.45),s=m/tan(m/G*A)*tan(a)/max(r,.01),w=max(1.,m/tan(m/G*A)*A/G/pow(cos(a),2.));vec2 d=z*s;float e=.014*q*q*q*M;
     vec3 k=vec3(S(h+d*(1.-e),w).r,S(h+d,w).g,S(h+d*(1.+e),w).b);k=mix(k,smoothstep(0.,1.,k),.3*M);k=max(mix(vec3(L(k)),k,1.+.15*M),0.);k*=1.-.75*M*pow(min(q,1.),7.);
     float o=1.5/G;vec3 rim=vec3(.05,.07,.12)*smoothstep(1.035,1.,q)*(.4+.6*abs(z.y)/max(r,.01));return mix(k,rim,smoothstep(1.-o,1.+o,q)*smoothstep(0.,.5,M));}` },
+  // a cross screen filter: every small light throws four long rays and four short ones
+  { id: "stars", name: "Star lights", cat: "Lens", lens: 1, cols: [20, 50, 80], glow: [LIGHTS, SMOOTH, PEAKS("17.", "mix(140.,34.,size01())/28."), { lens: 1, code: NEAR + `vec3 fx(vec2 p){float len=mix(140.,34.,size01())*min(R.x,R.y)/400.;vec3 t=vec3(0);
+    for(int a=0;a<8;a++){bool big=a%2==0;int n=big?28:9;float g=float(a)*.7853982+.12,l=big?len:len*.32,e=l/float(n),w=max(1.,e*1.6);vec2 d=vec2(cos(g),sin(g));
+      for(int i=0;i<n;i++){float y=(float(i)+.5)/float(n),f=1.-y;t+=G(p+d*l*y,w)*w*e*f*f*(big?1.2:.8)*mix(vec3(1),.8+.45*cos(6.283*(y*1.1+vec3(0.,.33,.67))),.5*y);}}
+    float h=max(2.,len*.09),m=dotW(len/28.);return 1.-exp(-(t+G(p,h)*h*h*1.2)/(m*m));}` }], code: `vec3 fx(vec2 p){return 1.-(1.-S(p,1.))*(1.-texture(glowTex,p/R).rgb*M);}` },
+  // a lens with a heart cut out in front of it: every small light turns into a heart of its own color
+  { id: "hearts", name: "Heart lights", cat: "Lens", lens: 1, cols: [20, 50, 80], glow: [LIGHTS, SMOOTH, PEAKS("mix(36.,10.,size01())*1.45", "mix(36.,10.,size01())*.22"), { lens: 1, code: NEAR + `vec3 fx(vec2 p){float r=mix(36.,10.,size01())*min(R.x,R.y)/400.,w=max(1.,r*.25);vec3 t=vec3(0);${HEART}
+    float m=dotW(r*.22);t*=r*r*.0225/(m*m);return (1.-exp(-t*1.7))*mix(vec3(1),vec3(1.,.40,.60),.6);}` }],
+    code: `vec3 fx(vec2 p){return 1.-(1.-S(p,1.))*(1.-texture(glowTex,p/R).rgb*.9*M);}` },
   // a real place that looks like a model: only a strip stays sharp, as if seen from very close, and the colors are as bright as fresh paint
   { id: "mini", name: "Miniature world", cat: "Lens", lens: 1, cols: [20, 50, 80], code: `vec3 fx(vec2 p){float b=mix(.21,.05,clamp((R.x/C.x-20.)/60.,0.,1.)),f=smoothstep(b,b+.34,abs(p.y/R.y-.54)),r=f*M*min(R.x,R.y)*.032;vec3 k=S(p,1.);
     if(r>.7){vec3 t=k;float n=1.;for(int i=1;i<30;i++){float j=float(i),d=sqrt(j/29.)*r,a=j*2.39996;vec3 s=S(p+vec2(cos(a),sin(a))*d,r*.42);float w=1.+2.5*smoothstep(.72,1.,L(s));t+=s*w;n+=w;}k=mix(k,t/n,smoothstep(.7,1.6,r));}

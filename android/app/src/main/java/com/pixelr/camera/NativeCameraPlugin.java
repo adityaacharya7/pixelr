@@ -489,6 +489,8 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         s.zoom = (float) o.optDouble("zoom", 1); s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
         s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect");
         s.fx = o.isNull("fx") ? null : o.getString("fx"); s.look = o.isNull("look") ? null : o.getString("look"); s.chars = o.isNull("chars") ? null : o.getString("chars");
+        JSONArray glow = o.optJSONArray("glow"), size = o.optJSONArray("glowSize");
+        if (glow != null && size != null) { s.glow = new String[glow.length()]; for (int i = 0; i < s.glow.length; i++) s.glow[i] = glow.getString(i); s.glowW = size.getInt(0); s.glowH = size.getInt(1); }
         s.tiles = o.optBoolean("tiles"); s.flare = (float) o.optDouble("flare", 0);
         return s;
     }

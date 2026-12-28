@@ -4,7 +4,7 @@
 
 const GLSL_HEAD = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;
-uniform sampler2D src,chars;uniform sampler2DArray blocks,emoji;uniform sampler3D blockLut,emojiLut;
+uniform sampler2D src,chars,glowTex;uniform sampler2DArray blocks,emoji;uniform sampler3D blockLut,emojiLut;
 uniform vec4 PR[8];uniform vec2 R,C;uniform vec3 D;uniform float T,F,X,M,flareAmt;out vec4 outc;
 float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 S(vec2 p,float w){return textureLod(src,p/R,log2(max(w,1.))).rgb;}
@@ -313,13 +313,13 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(sh) || gl.getProgramInfoLog(p));
     gl.deleteShader(sh);
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
-    gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i));
+    gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut", "glowTex"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i));
     return { p, u, hasBlocks: !!(u.blocks || u.blockLut), hasEmoji: !!(u.emoji || u.emojiLut), hasChars: !!u.chars }; }
   fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);" + (fx.lens ? "" : "if(M<.999)c=mix(S(p,1.),c,M);") + "if(flareAmt>0.)c=1.-(1.-c)*(1.-lensFlare(p));outc=vec4(c,1);}"; }
   prog(fx) { const hit = this.progs[fx.code]; if (hit) return hit; const job = this.pend[fx.code]; delete this.pend[fx.code]; return this.progs[fx.code] = this.link(job ? "" : this.fxSource(fx), job); }
   /* true once a look can be drawn without freezing the live picture; otherwise compiles it in the background */
   warm(fx) { const gl = this.gl; if (!this.par) return true; let ok = true;
-    for (const f of [fx, fx.look]) if (f && !this.progs[f.code]) { const job = this.pend[f.code] ??= this.begin(this.fxSource(f)); if (!gl.getProgramParameter(job.p, this.par.COMPLETION_STATUS_KHR)) ok = false; }
+    for (const f of [fx, fx.look, ...(fx.glow || [])]) if (f && !this.progs[f.code]) { const job = this.pend[f.code] ??= this.begin(this.fxSource(f)); if (!gl.getProgramParameter(job.p, this.par.COMPLETION_STATUS_KHR)) ok = false; }
     return ok; }
   tex(t, min, mag) { const gl = this.gl, x = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(t, x);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mag);
@@ -407,6 +407,8 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+  /* a third of the picture's size; thumbnails are small enough already */
+  glowSize(W, H) { const k = Math.max(W, H) > 700 ? 3 : 1; return [Math.max(2, Math.round(W / k)), Math.max(2, Math.round(H / k))]; }
   _runFx(P, W, H, c, ch, flip, fx, time, mixAmt, flare = 0) {
     const gl = this.gl, u = P.u, nowMs = performance.now();
     if (nowMs - this._dateAt > 30000) { const d = new Date(); this._day = d.getDate(); this._mon = d.getMonth() + 1; this._yr = d.getFullYear() % 100; this._dateAt = nowMs; }
@@ -496,6 +498,11 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.generateMipmap(gl.TEXTURE_2D);
     }
+    // small passes first, for filters where every pixel has to look far around itself. Each one sees the picture as src and the pass before it as glow
+    if (o.fx.glow) { const [w, h] = this.glowSize(W, H);
+      o.fx.glow.forEach((f, i) => { const g = this.prog(f), b = this.buffer((o.thumb ? "tg" : "mg") + i, w, h, true); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, w, h); this._runFx(g, w, h, c * w / W, ch * w / W, 0, f, o.time, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, b.t); gl.generateMipmap(gl.TEXTURE_2D); }); }
     if (P.hasChars) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, letters); }
     if (P.hasBlocks) {
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.blocks);

@@ -33,11 +33,12 @@ const nat = (() => {
     const s = { W, H, c, ch, zoom: st.screen === "camera" ? +st.zoom.toFixed(4) : 1, crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, flare: a.flare || 0, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
     if (!sent.has("prep")) { sent.add("prep"); P.program({ id: "prep", source: eng.prepSource }).catch(e => { sent.delete("prep"); console.error(e); }); }
     if (plain) return s;
-    for (const f of [a.fx, a.look]) if (f) { const g = eng.prog(f);
+    for (const f of [a.fx, a.look, ...(a.fx.glow || [])]) if (f) { const g = eng.prog(f);
       if (g.hasChars) { eng.atlas(c, ch); s.chars = `chars${c}x${ch}`; texture(s.chars); }
       if (g.hasBlocks) { eng.ensureBlocks(); texture("blocks"); texture("blockLut"); }
       if (g.hasEmoji) { eng.ensureEmoji(); texture("emoji"); texture("emojiLut"); } }
     s.fx = program(a.fx); s.p = params(a.fx);
+    if (a.fx.glow) { s.glow = a.fx.glow.map(program); s.glowSize = eng.glowSize(W, H); }
     if (a.look) { s.look = program(a.look); s.lookP = params(a.look); }
     return s;
   };

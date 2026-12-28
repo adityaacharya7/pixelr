@@ -47,6 +47,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         float zoom = 1, lens; // zoom: how close the picture should look. lens: the lens zoom of a separate still, 0 for live frames
         float[] crop, lev, adj, a2, a3, p, lookP;
         String fx, look, chars; // program ids; fx null means the picture is only cropped and graded
+        String[] glow; int glowW, glowH; // small passes drawn before fx, and their size
         boolean tiles;
         float[] rect;           // where on screen, in pixels from the top left
     }
@@ -367,16 +368,24 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         if (s.look != null) {
             from = target(set + ".mid", s.w, s.h, true);
             into(from); bind(0, GLES30.GL_TEXTURE_2D, raw.tex[0]);
-            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f, 0);
+            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f, 0, s.w, s.h);
             bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+        }
+        // the small passes, as in Engine.render(): each sees the picture as src and the pass before it as glow
+        if (s.glow != null) for (int i = 0; i < s.glow.length; i++) {
+            Target g = target(set + ".glow" + i, s.glowW, s.glowH, true);
+            into(g); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
+            float k = (float) s.glowW / s.w;
+            effect(s, s.glow[i], null, s.c * k, s.ch * k, 0, s.glowW, s.glowH);
+            bind(6, GLES30.GL_TEXTURE_2D, g.tex[0]); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
         }
         Target out = target(set + ".out", s.w, s.h, false);
         into(out); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
-        effect(s, s.fx, s.p, s.c, s.ch, s.flare);
+        effect(s, s.fx, s.p, s.c, s.ch, s.flare, s.w, s.h);
         return out;
     }
 
-    private void effect(Spec s, String id, float[] p, float c, float ch, float flare) {
+    private void effect(Spec s, String id, float[] p, float c, float ch, float flare, int w, int h) {
         Program g = use(id);
         if (System.currentTimeMillis() - dateAt > 30000) {
             Calendar d = Calendar.getInstance(); dateAt = System.currentTimeMillis();
@@ -390,7 +399,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
             bind(i, t[1], t[0]);
         }
         if (p != null) GLES30.glUniform4fv(at(g, "PR"), 8, p, 0);
-        GLES30.glUniform2f(at(g, "R"), s.w, s.h); GLES30.glUniform2f(at(g, "C"), c, ch); GLES30.glUniform3fv(at(g, "D"), 1, date, 0);
+        GLES30.glUniform2f(at(g, "R"), w, h); GLES30.glUniform2f(at(g, "C"), c, ch); GLES30.glUniform3fv(at(g, "D"), 1, date, 0);
         GLES30.glUniform1f(at(g, "T"), time()); GLES30.glUniform1f(at(g, "F"), 0); GLES30.glUniform1f(at(g, "X"), s.tiles ? 1 : 0); GLES30.glUniform1f(at(g, "M"), s.mix); GLES30.glUniform1f(at(g, "flareAmt"), flare);
         triangle();
     }
@@ -540,7 +549,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
             int[] ok = new int[1]; GLES30.glGetProgramiv(p.id, GLES30.GL_LINK_STATUS, ok, 0);
             if (ok[0] == 0) throw new IllegalStateException("look " + id + ": " + GLES30.glGetProgramInfoLog(p.id));
             GLES30.glUseProgram(p.id);
-            String[] units = {"src", "chars", "blocks", "emoji", "blockLut", "emojiLut"};
+            String[] units = {"src", "chars", "blocks", "emoji", "blockLut", "emojiLut", "glowTex"};
             for (int i = 0; i < units.length; i++) if (at(p, units[i]) >= 0) GLES30.glUniform1i(at(p, units[i]), i);
             programs.put(id, p);
         }
