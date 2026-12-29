@@ -23,7 +23,7 @@ const FX_MAP = new Map(ALL.map(f => [f.id, f]));
 const lowEnd = !iOS && (((navigator.hardwareConcurrency || 4) <= 4) || ((navigator.deviceMemory || 4) <= 3));
 let eng, picture = null, stream = null, mic = null, url = null, rec = null, token = 0, lev = [0, 1], levFresh = true, frames = 0, wake = null;
 let _dirty = true, rafId = 0, stageW = 0, stageH = 0, fitKey = "", lastRecText = "";
-function anyDialogOpen() { return $("plPick").open || $("plDone").open || $("rcPick").open || $("rcDone").open || $("moreBox").open || $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open; }
+function anyDialogOpen() { return $("plPick").open || $("plDone").open || $("rcPick").open || $("rcDone").open || $("moreBox").open || $("cropBox").open || $("updBox").open || $("layBox").open || $("gal").open || $("result").open || $("settings").open || $("legalBox").open || $("whatsNew").open || $("texbox").open || $("findBox").open || $("presetBox").open || $("viewer").open || $("clipBox").open || $("editBox").open; }
 function wakeTick() { if (!rafId && eng && !document.hidden && !anyDialogOpen()) rafId = requestAnimationFrame(tick); }
 Object.defineProperty(window, "dirty", {
   get: () => _dirty,
@@ -69,6 +69,12 @@ const ICONS = {
   info: "..#####../.#.....#./#...#...#/#.......#/#...#...#/#...#...#/#...#...#/.#.....#./..#####..",
   share: "....#####/......###/.....#.##/##..#...#/#..#....#/#.#......./#.......#/#.......#/#########",
   edit: "......##./.....####/....####./...####../..####.../.####..../####...../###....../#........",
+  clip: "##.....##/##.....##/.##...##./..##.##../...###.../..##.##../###...###/#.#...#.#/###...###",
+  undo: "..#....../.##....../#######../.##....#./..#.....#/........#/........#/.......#./...####..",
+  copy: "######.../#....#.../#....#.../#..######/#..#....#/####....#/...#....#/...#....#/...######",
+  note: "...######/...######/...#....#/...#....#/...#....#/.###..###/####.####/####.####/.##...##.",
+  plus: "...##.../...##.../...##.../########/########/...##.../...##.../...##...",
+  fill: "###...###/#.......#/#.......#/........./........./........./#.......#/#.......#/###...###",
   trash: "...###.../#########/........./.#######./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#######.",
   more: "###/###/.../.../###/###/.../.../###/###",
   search: "..###..../.#...#.../#.....#../#.....#../#.....#../.#...#.../..####.../......##./.......##",
@@ -1087,6 +1093,8 @@ window.__pixelrBack = () => {
   if ($("updBox").open) return updater.back();
   if ($("layBox").open) { layout.shut(); return true; }
   if ($("cropBox").open) { $("cropBox").close(); return true; }
+  if ($("editBox").open) { if (!editor.back()) $("editBox").close(); return true; }
+  if ($("clipBox").open) { if (!clipper.back()) $("clipBox").close(); return true; }
   for (const id of ["plDone", "plPick", "rcDone", "rcPick", "moreBox", "findBox", "presetBox"]) if ($(id).open) { $(id).close(); return true; }
   if (st.trail) { st.trail.stop(false); return true; }
   if ($("whatsNew").open) { $("whatsNew").close(); return true; }
@@ -1318,6 +1326,17 @@ addEventListener("keydown", e => {
 
 /* ---------- What's New (cumulative across skipped updates) ---------- */
 const CHANGELOG = [
+  {
+    build: 31,
+    label: "v1.1.1",
+    items: [
+      ["Put a video together:", "In your pix, tap Select, choose videos and pix, then Make a video. Split, trim, move, speed up, mute or copy each one, with undo and a song under it all."],
+      ["Clip your videos:", "Open a video in your pix and tap Clip. Drag the ends to choose a part, then keep it as a new video. The original stays as it is."],
+      ["Instant GIFs:", "In Clip, choose GIF to turn up to 6 seconds into a looping GIF, with your filter on it."],
+      ["Boomerang:", "Switch it on in Clip and your video or GIF plays forward, then backward."],
+      ["Add music:", "In Clip, tap Music to use a song file or the sound from another video. Pick the part you want and how loud it plays."]
+    ]
+  },
   {
     build: 30,
     label: "v1.1.0",

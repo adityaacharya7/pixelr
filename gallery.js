@@ -84,12 +84,12 @@ async function saveFile(f) {
 let faceUrl; function galFace(i) { const b = $("galBtn"); if (faceUrl) URL.revokeObjectURL(faceUrl); faceUrl = null; if (!i) return icon(b, "gallery"); const m = new Image(); m.alt = ""; m.src = faceUrl = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); b.replaceChildren(m); }
 async function galDraw() { try { items = await galList(); } catch (e) { console.warn(e); items = []; } urls.forEach(u => URL.revokeObjectURL(u)); urls = []; galFace(items[0]);
   const anyFav = items.some(i => i.fav); if (!anyFav) onlyFav = false; $("galFav").hidden = !anyFav; $("galFav").setAttribute("aria-pressed", onlyFav); if (onlyFav) items = items.filter(i => i.fav);
-  $("galGrid").replaceChildren(...items.map((i, n) => { const b = document.createElement("button"), m = new Image(), v = i.type.startsWith("video"), u = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); urls.push(u); m.loading = "lazy"; m.decoding = "async"; m.src = u; m.alt = ""; b.append(m); b.setAttribute("aria-label", `${v ? "Video" : "Pix"}, ${new Date(i.id).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
-    if (v) { const s = document.createElement("i"); icon(s, "play"); b.append(s); } if (i.fav) { const s = document.createElement("i"); s.className = "fav"; icon(s, "heart"); b.append(s); } b.onclick = () => picked ? galPick(i, b) : galOpen(n); return b; }));
+  $("galGrid").replaceChildren(...items.map((i, n) => { const b = document.createElement("button"), m = new Image(), v = i.type.startsWith("video"), g = i.type === "image/gif", u = URL.createObjectURL(new Blob([i.thumb], { type: "image/jpeg" })); urls.push(u); m.loading = "lazy"; m.decoding = "async"; m.src = u; m.alt = ""; b.append(m); b.setAttribute("aria-label", `${v ? "Video" : g ? "GIF" : "Pix"}, ${new Date(i.id).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`);
+    if (v) { const s = document.createElement("i"); icon(s, "play"); b.append(s); } if (g) { const s = document.createElement("i"); s.className = "gif"; s.textContent = "GIF"; b.append(s); } if (i.fav) { const s = document.createElement("i"); s.className = "fav"; icon(s, "heart"); b.append(s); } b.onclick = () => picked ? galPick(i, b) : galOpen(n); return b; }));
   $("galEmpty").hidden = items.length > 0; $("galSelect").hidden = !items.length; galBar(); }
 function galBar() { const n = picked?.size || 0; $("galSelect").textContent = picked ? "Cancel" : "Select"; $("galActs").hidden = !picked; $("gal").classList.toggle("picking", !!picked); $("galTitle").textContent = !picked ? "Your pix" : n ? `${n} selected` : "Select pix";
   const canMultiShare = !!navigator.canShare;
-  $("galDel").disabled = !n;
+  $("galDel").disabled = $("galMake").disabled = !n;
   $("galShare").disabled = !n || (!canMultiShare && nativeApp && n > 1);
   $("galDel").textContent = "Delete"; $("galShare").textContent = iOS ? "Save or share" : "Share"; $("galShare").hidden = !canMultiShare && !nativeApp; $("galSave").hidden = iOS; $("galSave").disabled = !n; }
 // files start loading as you select them, and Save/Share await any still in flight

@@ -2,7 +2,7 @@
 /* Looking at one pix from the gallery: the picture fills the screen, with zoom, swipe, and the actions along the bottom.
    Loaded after gallery.js. */
 const vw = { n: -1, cur: null, z: 1, x: 0, y: 0, seq: 0, tapT: 0, cache: new Map(), frame: "" };
-const vEl = $("vPic"), vStage = $("vStage"), isVideo = i => i.type.startsWith("video");
+const vEl = $("vPic"), vStage = $("vStage"), isVideo = i => i.type.startsWith("video"), isGif = i => i.type === "image/gif";
 const frameKey = () => wmFrame === "none" ? "" : [wmFrame, $("wmName").value, $("wmLoc").value, $("wmTime").checked, $("wmLook").checked].join("|");
 
 /* ---------- loading: the one on screen and its neighbours are kept ready, everything else is let go ---------- */
@@ -11,7 +11,7 @@ function vLoad(i) {
   c = (async () => {
     const raw = await galFile(i); let file = raw;
     // shown, shared and saved with the print frame picked in Settings, the same as Auto-save does
-    if (!isVideo(i) && wmFrame !== "none") file = await stampWatermark(raw, i.id, wmFrame, i.look).then(b => new File([b], i.name, { type: b.type }), () => raw);
+    if (!isVideo(i) && !isGif(i) && wmFrame !== "none") file = await stampWatermark(raw, i.id, wmFrame, i.look).then(b => new File([b], i.name, { type: b.type }), () => raw);
     const url = URL.createObjectURL(file), el = document.createElement(isVideo(i) ? "video" : "img"); el.src = url;
     if (isVideo(i)) { el.controls = el.loop = el.playsInline = true; } else { el.alt = "Your pix"; el.draggable = false; await el.decode().catch(() => { }); }
     return { raw, file, url, el };
@@ -22,7 +22,7 @@ function vTrim(keepIds = []) { for (const [id, c] of vw.cache) if (!keepIds.incl
 
 async function vShow(n, from = 0) {
   const i = items[n]; if (!i) return; const seq = ++vw.seq; vw.n = n; vSheet(null); vReset();
-  $("vCount").textContent = `${(n + 1).toLocaleString()}/${items.length.toLocaleString()}`; vHeart();
+  $("vCount").textContent = `${(n + 1).toLocaleString()}/${items.length.toLocaleString()}`; vHeart(); $("vClip").hidden = !isVideo(i); $("vEdit").hidden = isGif(i);
   if (vw.frame !== frameKey()) { vTrim(); vw.frame = frameKey(); }
   const near = [items[n + 1], items[n - 1]].filter(o => o && !isVideo(o)); vTrim([i.id, ...near.map(o => o.id)]);
   vw.cur?.el.pause?.(); vw.cur = null; const slow = setTimeout(() => seq === vw.seq && vEl.replaceChildren(), 150);
@@ -101,6 +101,7 @@ $("vShare").onclick = async () => { const f = vw.cur?.file; if (!f) return; sfx.
   catch (e) { if (e.name !== "AbortError") { console.warn(e); vNote("Sharing didn't open. Try saving it from More."); } } };
 // opens it with no filter on, and remembers the camera's own look for afterwards
 $("vEdit").onclick = () => { const f = vw.cur?.raw; if (!f) return; sfx.click(); $("viewer").close(); $("gal").close(); keepLook(); load(f); };
+$("vClip").onclick = () => { const f = vw.cur?.raw; if (!f) return; sfx.click(); vSheet(null); vw.cur.el.pause?.(); clipper.open(items[vw.n], f); };
 $("vDel").onclick = () => { if (!vw.cur) return; sfx.click(); const i = items[vw.n], row = document.createElement("div"); row.className = "row";
   row.append(vBtn("Cancel", "", () => vSheet(null)), vBtn("Delete", "danger", async () => { try { await galDrop([i.id]); } catch (e) { console.warn(e); return vNote("That couldn't be deleted."); } vAfterDrop(); }));
   vSheet("delete", vText(`Delete this ${isVideo(i) ? "video" : "pix"} from Pixelr? Copies saved to your phone stay.`), row); };
@@ -109,7 +110,8 @@ $("vMore").onclick = () => { const c = vw.cur, i = items[vw.n]; if (!c) return; 
   const save = vBtn(iOS ? "Save to Photos" : android || nativeApp ? "Save to phone" : "Download", "go", async () => { vSheet(null);
     if (iOS && navigator.canShare?.({ files: [c.file] })) { vNote(`In the menu that opens, choose Save ${isVideo(i) ? "Video" : "Image"}.`); return navigator.share({ files: [c.file] }).catch(() => { }); }
     vNote(await saveFile(c.file) ? "Saved to your phone." : "Couldn't save it. Check storage permissions."); });
-  const l = [save]; if (!isVideo(i)) l.push(vBtn("Print frame, story or post", "", () => { vSheet(null); show(c.raw, i.name, i); $("rBack").textContent = "Back to your pix"; }));
+  const l = [save]; if (!isVideo(i) && !isGif(i)) l.push(vBtn("Print frame, story or post", "", () => { vSheet(null); show(c.raw, i.name, i); $("rBack").textContent = "Back to your pix"; }));
+  l.push(vBtn("Make a video", "", () => { vSheet(null); c.el.pause?.(); if (!editor.open([() => c.raw])) vNote("Making a video needs a newer browser. Update it, or try Chrome."); }));
   vSheet("more", ...l); };
 $("vBack").onclick = () => { sfx.click(); $("viewer").close(); };
 $("viewer").onclose = () => { vw.seq++; clearTimeout(vw.tapT); vF.clear(); vg = null; vTrim(); vw.cur = null; vEl.replaceChildren(); vSheet(null); vReset(); $("vNote").textContent = ""; $("viewer").classList.remove("bare"); if ($("gal").open) galDraw(); syncVolumeShutter(); };
