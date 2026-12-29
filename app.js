@@ -1320,9 +1320,9 @@ addEventListener("keydown", e => {
 const CHANGELOG = [
   {
     build: 30,
-    label: "v1.0.30",
+    label: "v1.1.0",
     items: [
-      ["Pose Lab:", "A new mode under More. Pick one of 100 aesthetic solo poses, from wall leans and squats to mirror pix, and its outline appears over the camera. Drag, pinch or turn it into place, line yourself up, shoot, and compare. Works without internet, and the outline is never in your pix unless you choose to save it."],
+      ["Pose Lab:", "A new mode under More. Pick one of 150 aesthetic solo poses, from wall leans and squats to mirror pix, and its outline appears over the camera. Drag, pinch or turn it into place, line yourself up, shoot, and compare. Works without internet, and the outline is never in your pix unless you choose to save it."],
       ["Recreate:", "A new mode under More. Search hundreds of memes or use your own picture, line yourself up with it on the camera, and get both side by side. Show it over the camera, beside it or above it. Memes with several panels are shot one pose at a time and put back together with you in them."],
       ["Fisheye filter:", "In the new Lens group: a round, bulging skate video look. Strength changes how much it bends, and Size changes how big the circle is."],
       ["Miniature world filter:", "Also in Lens: makes real streets and crowds look like tiny models. Shoot from high up and keep your subject in the sharp strip across the middle. Size makes the strip taller."],

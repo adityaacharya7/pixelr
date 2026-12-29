@@ -39,7 +39,9 @@ Each line of `releaseNotes` becomes one bullet; text before the first colon is b
 
 ## Making a release
 
-Push to `main`. GitHub Actions builds and signs the APK, then uploads `pixelr.apk` (the link people already have), `pixelr-1.0.N.apk` and, last, `update.json`. The three newest numbered APKs are kept.
+Push to `main`. GitHub Actions builds and signs the APK, then uploads `pixelr.apk` (the link people already have), `pixelr-1.1.N.apk` and, last, `update.json`. The three newest numbered APKs are kept.
+
+The version is set in `android-apk.yml`: build 30 is 1.1.0, build 31 is 1.1.1, and so on. Phones compare build numbers, not versions.
 
 - **Release notes** are the `CHANGELOG` entry in `app.js` whose `build` equals the run number. Without one, a general note is used.
 - **Required updates** are set in `update-policy.json`:

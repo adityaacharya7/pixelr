@@ -30,10 +30,12 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          CODE=$(gh release view latest --json name --jq .name | grep -oE 'Build #[0-9]+' | grep -oE '[0-9]+')
+          TITLE=$(gh release view latest --json name --jq .name)
+          CODE=$(echo "$TITLE" | grep -oE 'Build #[0-9]+' | grep -oE '[0-9]+')
+          BASE=$(echo "$TITLE" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | tr -d v)
           echo "PIXELR_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
-          echo "PIXELR_VERSION_NAME=1.0.$CODE-beta.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "1.0.%s-beta.%s", build: %s, sha: "%s" };\n' "$CODE" "$GITHUB_RUN_NUMBER" "$CODE" "${GITHUB_SHA::7}" > build-info.js
+          echo "PIXELR_VERSION_NAME=$BASE-beta.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          printf '"use strict";\nwindow.PIXELR_BUILD = { version: "%s-beta.%s", build: %s, sha: "%s" };\n' "$BASE" "$GITHUB_RUN_NUMBER" "$CODE" "${GITHUB_SHA::7}" > build-info.js
           npm ci && npm run cap:sync
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore

@@ -36,7 +36,7 @@ jobs:
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_NUM="${GITHUB_RUN_NUMBER}"
-          VERSION="1.0.${BUILD_NUM}"
+          VERSION="1.1.$((BUILD_NUM - 30))" # build 30 is 1.1.0. For 1.2.0, change both numbers here
           cat <<EOF > build-info.js
           "use strict";
           window.PIXELR_BUILD = { version: "${VERSION}", build: ${BUILD_NUM}, sha: "${SHORT_SHA}" };
@@ -125,4 +125,4 @@ jobs:
           gh release upload latest "$NAME" --clobber
           gh release upload latest update.json --clobber
           # keep the last three, for phones that are downloading right now
-          gh release view latest --json assets --jq '.assets[].name' | grep -E '^pixelr-1\.0\.[0-9]+\.apk$' | sort -V | head -n -3 | while read -r old; do gh release delete-asset latest "$old" --yes; done
+          gh release view latest --json assets --jq '.assets[].name' | grep -E '^pixelr-[0-9]+\.[0-9]+\.[0-9]+\.apk$' | sort -V | head -n -3 | while read -r old; do gh release delete-asset latest "$old" --yes; done
