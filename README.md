@@ -21,7 +21,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **Telephoto Zoom:** Up to 30× on phones with a telephoto, including Android phones that list it as a separate camera.
 - **6 Camera Modes:** `Pix` and `Video` up front, the rest under `More`. `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume, instant stop, and pix while recording), `Pro` (live histogram + hardware/software controls), and `Astro`.
 - **Recreate:** Pose like a famous meme or your own picture with it over, beside or above the live camera, then save both side by side. Multi-panel memes are shot one pose at a time.
-- **Pose Lab:** 100 solo pose outlines (street, squat and floor, sitting, mirror, close-up, motion) over the live camera. Move, resize, turn, flip and recolor the outline, shoot, then compare. Works offline.
+- **Pose Lab:** 150 solo pose outlines (street, squat and floor, sitting, mirror, close-up, motion) over the live camera. Move, resize, turn, flip and recolor the outline, shoot, then compare. Works offline.
 - **Turn, Straighten & Crop:** Quarter turns, flip, a straighten slider and a draggable frame for any opened pix, always from the original.
 - **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
 - **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.

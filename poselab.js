@@ -2,23 +2,28 @@
 /* ---------- Pose Lab: pick a pose, line up with its outline on the camera, shoot, and compare. The outline lies above the camera and is never in the pix, unless you ask for it ---------- */
 const poselab = (() => {
   const pick = $("plPick"), done = $("plDone"), over = $("plOver"), fig = $("plFig"), on = () => st.mode === "pose" && st.screen === "camera", limit = (v, a, b) => Math.max(a, Math.min(b, v));
-  const CATS = [["all", "All"], ["street", "Street"], ["low", "Squat & floor"], ["sit", "Sitting"], ["mirror", "Mirror"], ["close", "Close-up"], ["move", "Motion"]], INKS = { white: "#ffffff", black: "#111418", red: "#ff4438", green: "#4be05a" }, LINE = 2.8; // LINE: how thick the outline looks on the screen
+  const CATS = [["all", "All"], ["street", "Street"], ["low", "Squat & floor"], ["sit", "Sitting"], ["mirror", "Mirror"], ["close", "Close-up"], ["move", "Motion"]], INKS = { white: "#ffffff", black: "#111418", red: "#ff4438", green: "#4be05a" }, LINE = 2.8, PAD = 8; // LINE: how thick the outline looks on the screen. PAD: room around it for that line and its soft edge
   let pose = null, cat = "all", tool = "fade", mine = null, look = "", show = "line", where = home();
   let fade = 80, ink = "white"; try { fade = limit(+localStorage.plFade || 80, 10, 100); if (INKS[localStorage.plInk]) ink = localStorage.plInk; } catch { }
   function home() { return { x: 0, y: 0, k: 1, r: 0, flip: false }; } // x, y: how far it was moved, as a part of the picture. k: size. r: turn, in degrees
 
   /* ---------- the outline ---------- */
   // where the pose stands in a picture of W by H before it is moved. Selfies are cut off at the bottom, so they stand on its edge
-  function rest(W, H) { const [, , w, h] = poseFigure.box(pose), k = Math.min(W * .94 / w, H * (pose.cut ? .8 : .86) / h); return { w: w * k, h: h * k, y: pose.cut ? H - h * k / 2 : H * .52 }; }
+  // It starts clear of the buttons that lie over the camera, unless they leave too little room
+  let bars = [0, 0]; // the parts of the picture under the buttons at the top and at the bottom
+  function measure() { const o = over.getBoundingClientRect(), bar = $("stageBar").getBoundingClientRect(); if (!o.height || !bar.height || counting || snapping) return; let t = 0, b = 0;
+    for (const e of [...document.querySelectorAll("#top .slot"), $("stageBar")]) { const r = e.getBoundingClientRect(); if (!r.height || r.right <= o.left || r.left >= o.right || r.bottom <= o.top || r.top >= o.bottom) continue; if (e.id === "stageBar") b = o.bottom - r.top + PAD; else t = Math.max(t, r.bottom - o.top + PAD); }
+    const k = Math.min(1, o.height * .4 / (t + b || 1)) / o.height; bars = [t * k, b * k]; }
+  function rest(W, H) { const [, , w, h] = poseFigure.box(pose), [t, u] = bars, k = Math.min(W * .94 / w, H * (pose.cut ? Math.min(.8, 1 - t) : Math.min(.86, 1 - t - u)) / h), half = h * k / 2; return { w: w * k, h: h * k, y: pose.cut ? H - half : limit(H * .52, H * t + half, H * (1 - u) - half) }; }
   // S: how many pixels one screen pixel is. The outline keeps its thickness when the pose is made larger, and gets a soft edge that shows on any background
-  function sketch(w, h, S) { const c = document.createElement("canvas"), o = document.createElement("canvas"); c.width = o.width = Math.max(1, Math.round(w)); c.height = o.height = Math.max(1, Math.round(h)); poseFigure.draw(c, pose, INKS[ink], LINE * S);
+  function sketch(w, h, S) { const c = document.createElement("canvas"), o = document.createElement("canvas"); c.width = o.width = Math.max(1, Math.round(w + PAD * 2 * S)); c.height = o.height = Math.max(1, Math.round(h + PAD * 2 * S)); poseFigure.draw(c, pose, INKS[ink], LINE * S, PAD * S);
     const g = o.getContext("2d"); g.shadowColor = ink === "black" ? "rgba(255,255,255,.75)" : "rgba(0,0,0,.8)"; g.shadowBlur = 3.5 * S; g.drawImage(c, 0, 0); g.drawImage(c, 0, 0); freeCanvas(c); return o; }
-  let drawn = "";
-  function render() { const W = over.clientWidth, H = over.clientHeight; if (!pose || !W || !H) return; const b = rest(W, H), S = Math.min(devicePixelRatio || 1, 3) * Math.min(1, 2400 / (Math.max(b.w, b.h) * where.k * (devicePixelRatio || 1))), key = [pose.id, ink, W, H, where.k.toFixed(3)].join(); if (key === drawn) return; drawn = key;
-    const c = sketch(b.w * where.k * S, b.h * where.k * S, S); fig.width = c.width; fig.height = c.height; fig.getContext("2d").drawImage(c, 0, 0); freeCanvas(c); }
-  function place() { const W = over.clientWidth, H = over.clientHeight; if (!pose || !W || !H) return; const b = rest(W, H); fig.style.width = b.w + "px"; fig.style.height = b.h + "px"; fig.style.opacity = fade / 100;
-    fig.style.transform = `translate(${W / 2 + where.x * W - b.w / 2}px, ${b.y + where.y * H - b.h / 2}px) rotate(${where.r}deg) scale(${where.k * (where.flip ? -1 : 1)}, ${where.k})`; }
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (!over.hidden) { place(); render(); } }).observe(over);
+  let drawn = "", drawnAt = 1; // drawnAt: the size it was last drawn at. Until it is drawn again, its room for the line grows with it
+  function render() { const W = over.clientWidth, H = over.clientHeight; if (!pose || !W || !H) return; const b = rest(W, H), S = Math.min(devicePixelRatio || 1, 3) * Math.min(1, 2400 / (Math.max(b.w, b.h) * where.k * (devicePixelRatio || 1))), key = [pose.id, ink, b.w.toFixed(1), b.h.toFixed(1), where.k.toFixed(3)].join(); if (key === drawn) return; drawn = key;
+    const c = sketch(b.w * where.k * S, b.h * where.k * S, S); fig.width = c.width; fig.height = c.height; fig.getContext("2d").drawImage(c, 0, 0); freeCanvas(c); drawnAt = where.k; place(); }
+  function place() { const W = over.clientWidth, H = over.clientHeight; if (!pose || !W || !H) return; const b = rest(W, H), w = b.w + PAD * 2 / drawnAt, h = b.h + PAD * 2 / drawnAt; fig.style.width = w + "px"; fig.style.height = h + "px"; fig.style.opacity = fade / 100;
+    fig.style.transform = `translate(${W / 2 + where.x * W - w / 2}px, ${b.y + where.y * H - h / 2}px) rotate(${where.r}deg) scale(${where.k * (where.flip ? -1 : 1)}, ${where.k})`; }
+  if (typeof ResizeObserver !== "undefined") { const o = new ResizeObserver(() => { if (!over.hidden) { measure(); place(); render(); } }); o.observe(over); o.observe($("stage")); }
   // the same outline in the same place, on a canvas of W by H. S: its pixels for each pixel of the screen
   function onto(g, W, H, S, alpha) { const b = rest(W, H), c = sketch(b.w * where.k, b.h * where.k, S); g.save(); g.beginPath(); g.rect(0, 0, W, H); g.clip(); g.globalAlpha = alpha; g.translate(W / 2 + where.x * W, b.y + where.y * H); g.rotate(where.r * Math.PI / 180); if (where.flip) g.scale(-1, 1); g.drawImage(c, -c.width / 2, -c.height / 2); g.restore(); freeCanvas(c); }
 
@@ -55,7 +60,7 @@ const poselab = (() => {
   function filter() { let n = 0; [...$("plList").children].forEach((b, i) => { b.hidden = cat !== "all" && POSES[i].cat !== cat; if (!b.hidden) n++; b.setAttribute("aria-pressed", POSES[i] === pose); }); for (const b of $("plCats").children) b.setAttribute("aria-pressed", b.dataset.v === cat); $("plCount").textContent = `${n} poses`; paintTiles(); }
   function open() { if (snapping || counting || rec) return; tiles(); filter(); if (!pick.open) pick.showModal(); pick.scrollTop = 0; paintTiles(); syncVolumeShutter(); }
   $("plCats").onclick = e => { const b = e.target.closest("button"); if (!b) return; sfx.tick(true); cat = b.dataset.v; filter(); pick.scrollTop = 0; b.scrollIntoView({ block: "nearest", inline: "center" }); };
-  function use(p) { sfx.click(); pose = p; where = home(); const t = $("plFace"); t.width = 88; t.height = 88; poseFigure.draw(t, p, "#eef1f4", 2.4); pick.close(); sync(); toast("Drag the outline, or pinch to resize and turn it.", 3200); }
+  function use(p) { sfx.click(); pose = p; where = home(); const t = $("plFace"); t.width = 88; t.height = 88; poseFigure.draw(t, p, "#eef1f4", 2.4); pick.close(); sync(); let n = 9; try { n = +localStorage.plHints || 0; if (n < 3) localStorage.plHints = n + 1; } catch { } toast(n < 3 ? "Drag the outline, or pinch to resize and turn it." : "", 2600); } // the hint lies over the feet, so it is only shown the first few times
   $("plClose").onclick = () => { sfx.click(); pick.close(); };
   pick.addEventListener("close", () => { syncVolumeShutter(); dirty = true; if (!pose && st.mode === "pose") document.querySelector('#modes [data-mode="photo"]').click(); });
 
@@ -63,7 +68,7 @@ const poselab = (() => {
   const RANGE = { fade: ["Opacity", 10, 100, "%"], size: ["Size", 30, 300, "%"], turn: ["Turn", -180, 180, "°"] };
   function knob() { for (const b of $("plTools").children) b.setAttribute("aria-pressed", b.dataset.v === tool); const inks = tool === "ink"; $("plInks").hidden = !inks; $("plSlide").hidden = inks; for (const b of $("plInks").children) b.setAttribute("aria-pressed", b.dataset.v === ink); if (inks) return;
     const [name, a, z, unit] = RANGE[tool], v = Math.round(tool === "fade" ? fade : tool === "size" ? where.k * 100 : where.r), r = $("plRange"); r.min = a; r.max = z; r.value = v; r.setAttribute("aria-label", name); r.style.setProperty("--pct", (v - a) / (z - a) * 100 + "%"); $("plVal").textContent = v + unit; }
-  function sync() { const live = on() && !!pose; over.hidden = $("plBox").hidden = !live; hands.clear(); if (live) { $("plFlip").setAttribute("aria-pressed", where.flip); $("plChange").setAttribute("aria-label", `Change the pose. Now: ${pose.name}`); knob(); place(); render(); }
+  function sync() { const live = on() && !!pose; over.hidden = $("plBox").hidden = !live; hands.clear(); if (live) { $("plFlip").setAttribute("aria-pressed", where.flip); $("plChange").setAttribute("aria-label", `Change the pose. Now: ${pose.name}`); knob(); measure(); place(); render(); }
     fitKey = ""; levFresh = dirty = true; if (on() && !pose && !pick.open) open(); }
   $("plTools").onclick = e => { const b = e.target.closest("button"); if (!b) return; sfx.tick(true); tool = b.dataset.v; knob(); };
   $("plRange").oninput = e => { const v = +e.target.value; if (tool === "fade") { fade = v; try { localStorage.plFade = v; } catch { } } else if (tool === "size") where.k = v / 100; else where.r = Math.abs(v) < 4 ? 0 : v; sfx.dial(v); knob(); place(); };
