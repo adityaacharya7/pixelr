@@ -38,52 +38,38 @@ function previewMax() {
 st.long = previewMax();
 function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
-/* ---------- pixel icons ---------- */
+/* ---------- icons: 24 by 24, drawn with one line width. class f: filled in while its button is on ---------- */
+const P = d => `<path d="${d}"/>`, DOT = (x, y, r = 1.1) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`, RING = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}"/>`, BOX = (x, y, w, h, r = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
 const ICONS = {
-  pose: "...###.../...###.../....#..../.#######./#...#...#/....#..../...#.#.../..#...#../..#...#..",
-  recreate: "####.####/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/#..#.#..#/####.####",
-  move: "....#..../...###.../....#..../.#..#..#./#########/.#..#..#./....#..../...###.../....#....",
-  booth: ".#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######./.#.....#./.#######.",
-  camera: "........./..###..../#########/#...#...#/#..#.#..#/#..#.#..#/#...#...#/#########/.........",
-  crop: ".#......./.#......./########./.#.....#./.#.....#./.#.....#./.########/.......#./.......#.",
-  turnLeft: "..#....../.##....../######.../.##...##./..#....##/.......##/.......##/......##./..#####..",
-  turnRight: "......#../......##./...######/.##...##./##....#../##......./##......./.##....../..#####..",
-  mirror: "....#..../..#.#.#../.##.#.##./###...###/###.#.###/###...###/.##.#.##./..#.#.#../....#....",
-  close: "#.......#/##.....##/.##...##./..##.##../...###.../..##.##../.##...##./##.....##/#.......#",
-  timer: "...###.../....#..../..#####../.#..#..#./#...#...#/#...##..#/#.......#/.#.....#./..#####..",
-  grid: "..#...#../..#...#../#########/..#...#../..#...#../..#...#../#########/..#...#../..#...#..",
-  torch: "....##.../...##..../..##...../.######../....##.../...##..../..##...../..#....../.........",
-  sliders: "..#....../.###...../####.####/.###...../..#...#../.....###./#####.###/.....###./......#..",
-  gallery: "#########/#.......#/#.##....#/#.##..#.#/#....####/#.#.#####/#########/#########/.........",
-  flip: "..####.#./.#....##./#....###./#......../........./........#/.###....#/.##....#./.#.####..",
-  pause: "........./.##...##./.##...##./.##...##./.##...##./.##...##./.##...##./.##...##./.........",
-  open: "....#..../...###.../..#####../....#..../....#..../#...#...#/#.......#/#.......#/#########",
-  play: ".##....../.####..../.######../.########/.########/.######../.####..../.##....../.........",
-  sound: "...#...#./..##.#..#/####..#.#/####..#.#/####..#.#/####..#.#/..##.#..#/...#...#./.........",
-  mute: "...#...../..##...../####.#.#./####..#../####..#../####.#.#./..##...../...#...../.........",
-  star: "....#..../....#..../.#######./..#####../...###.../..##.##../.##...##./.#.....#./.........",
-  dice: "#########/#.......#/#.##....#/#.##....#/#...#...#/#....##.#/#....##.#/#.......#/#########",
-  back: ".....##/....##./...##../..##.../.##..../##...../.##..../..##.../...##../....##./.....##",
-  heart: "........./.##...##./####.####/#########/#########/.#######./..#####../...###.../....#....",
-  heartOff: "........./.##...##./#..#.#..#/#...#...#/#.......#/.#.....#./..#...#../...#.#.../....#....",
-  info: "..#####../.#.....#./#...#...#/#.......#/#...#...#/#...#...#/#...#...#/.#.....#./..#####..",
-  share: "....#####/......###/.....#.##/##..#...#/#..#....#/#.#......./#.......#/#.......#/#########",
-  edit: "......##./.....####/....####./...####../..####.../.####..../####...../###....../#........",
-  clip: "##.....##/##.....##/.##...##./..##.##../...###.../..##.##../###...###/#.#...#.#/###...###",
-  undo: "..#....../.##....../#######../.##....#./..#.....#/........#/........#/.......#./...####..",
-  copy: "######.../#....#.../#....#.../#..######/#..#....#/####....#/...#....#/...#....#/...######",
-  note: "...######/...######/...#....#/...#....#/...#....#/.###..###/####.####/####.####/.##...##.",
-  plus: "...##.../...##.../...##.../########/########/...##.../...##.../...##...",
-  fill: "###...###/#.......#/#.......#/........./........./........./#.......#/#.......#/###...###",
-  trash: "...###.../#########/........./.#######./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#.#.#.#./.#######.",
-  more: "###/###/.../.../###/###/.../.../###/###",
-  search: "..###..../.#...#.../#.....#../#.....#../#.....#../.#...#.../..####.../......##./.......##",
-  gear: "...###.../.#..#..#./..#####../.##...##./###...###/.##...##./..#####../.#..#..#./...###..."
+  pose: RING(12, 4.5, 2) + P("M5 9.5l7-1 7 1M12 8.5V14M12 14l-3.5 7M12 14l3.5 7"),
+  recreate: BOX(3, 5, 7.5, 14) + BOX(13.5, 5, 7.5, 14),
+  move: P("M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"),
+  booth: BOX(6.5, 2.5, 11, 19) + P("M6.5 8.8h11M6.5 15.2h11"),
+  camera: P("M4.5 7.5h3L9 5h6l1.5 2.5h3A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V9a1.5 1.5 0 0 1 1.5-1.5z") + RING(12, 13, 3.5),
+  crop: P("M6.5 2.5v15h15M2.5 6.5h15v15"),
+  turnLeft: P("M4 4v5h5M4.6 9A8 8 0 1 1 4 13"), turnRight: P("M20 4v5h-5M19.4 9A8 8 0 1 0 20 13"),
+  mirror: P("M12 3v18M9 7L3.5 17H9zM15 7l5.5 10H15z"), close: P("M6 6l12 12M18 6L6 18"),
+  timer: RING(12, 13.5, 7.5) + P("M12 9.5v4l2.5 1.5M9.5 2.5h5"), grid: BOX(3.5, 3.5, 17, 17) + P("M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"),
+  torch: P("M13 2.5L5.5 13.5H11L10 21.5 18.5 10H13z"), sliders: P("M4 7h8M17 7h3M4 17h3M12 17h8") + RING(14.5, 7, 2.3) + RING(9.5, 17, 2.3),
+  gallery: BOX(3.5, 4.5, 17, 15, 2.5) + RING(9, 9.8, 1.6) + P("M4 17l5-4 3.5 2.5L16 12l4.5 4"),
+  flip: P("M4 11a8 8 0 0 1 14-4.5L20 8.5M20 4v4.5h-4.5M20 13a8 8 0 0 1-14 4.5L4 15.5M4 20v-4.5h4.5"),
+  pause: P("M8.5 5.5v13M15.5 5.5v13"), open: P("M12 15V4M7.5 8L12 3.5 16.5 8M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"), play: P("M8 5l11 7-11 7z"),
+  sound: P("M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"), mute: P("M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"),
+  star: `<path class="f" d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>`,
+  dice: BOX(4, 4, 16, 16, 3) + DOT(8.5, 8.5, 1.3) + DOT(15.5, 8.5, 1.3) + DOT(12, 12, 1.3) + DOT(8.5, 15.5, 1.3) + DOT(15.5, 15.5, 1.3),
+  back: P("M15 5l-7 7 7 7"), heart: `<path class="f" d="M12 20S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11z"/>`, heartOff: P("M12 20S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 6-8.5 11-8.5 11z"),
+  info: RING(12, 12, 8.5) + P("M12 11v5.5") + DOT(12, 7.8), share: RING(6, 12, 2.5) + RING(17.5, 5.8, 2.5) + RING(17.5, 18.2, 2.5) + P("M8.3 10.8l7-3.8M8.3 13.2l7 3.8"),
+  edit: P("M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5"), clip: RING(6.5, 6.5, 2.5) + RING(6.5, 17.5, 2.5) + P("M8.6 8L20 17.5M8.6 16L20 6.5"),
+  undo: P("M8 4.5L4 8.5l4 4M4 8.5h10a5.5 5.5 0 0 1 0 11H8"), copy: BOX(8.5, 8.5, 12, 12) + P("M15.5 5.5v-.5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5"),
+  note: RING(7, 17.5, 2.7) + RING(17, 15.5, 2.7) + P("M9.7 17.5V6.5l10-2v11"), plus: P("M12 5v14M5 12h14"), fill: P("M4 8.5V5.5A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"),
+  trash: P("M4.5 6.5h15M9 6.5V4h6v2.5M6.5 6.5l.8 13.5h9.4l.8-13.5M10 10.5v6M14 10.5v6"), more: DOT(12, 5, 1.7) + DOT(12, 12, 1.7) + DOT(12, 19, 1.7), search: RING(10.5, 10.5, 6.5) + P("M15.5 15.5L20.5 20.5"),
+  gear: RING(12, 12, 3) + P("M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1") + RING(12, 12, 6.2),
+  stamp: BOX(3.5, 5, 17, 15, 2.5) + P("M3.5 9.5h17M8 2.8v4M16 2.8v4M8 14h3M13.5 14H16"), frame: BOX(4, 3, 16, 18) + P("M7 6h10v9H7z"), film: P("M4 5.5h9v14H4zM6 5.5v-2h5v2M13 8h7.5v9H13M16 8v2M19 8v2M16 15v2M19 15v2")
 };
-function icon(b, name) { const rows = ICONS[name].split("/"), w = Math.max(...rows.map(r => r.length)); let s = "";
-  rows.forEach((r, y) => [...r].forEach((c, x) => c === "#" && (s += `<path d="M${x} ${y}h1.02v1.02h-1.02z"/>`)));
-  const svg = `<svg viewBox="0 0 ${w} ${rows.length}" aria-hidden="true" fill="currentColor">${s}</svg>`, host = b.querySelector(".m-ico");
-  if (host) host.innerHTML = svg; else b.innerHTML = svg; }
+function icon(b, name) {
+  const svg = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`, host = b.querySelector(".m-ico");
+  if (host) host.innerHTML = svg; else b.innerHTML = svg;
+}
 document.querySelectorAll("[data-i]").forEach(b => icon(b, b.dataset.i));
 
 /* ---------- picture source ---------- */
@@ -107,9 +93,11 @@ function levels() { const [W, H] = dims(src()), c = framing(true).crop, x = Math
 // turns the 0 to 100 sliders into numbers for the shader
 const adjust = (a = st.adj, raw = false) => { const n = v => (v - 50) / 50; return { adj: [(raw ? 1 : .84) * (st.screen === "camera" ? st.meter : 1) * 2 ** ((50 - a.bright) / 32), 2 ** ((a.contrast - 50) / 40), a.color < 50 ? a.color / 50 : 1 + (a.color - 50) / 33], a2: [n(a.temp), n(a.tint), n(a.highs), n(a.shadows)], a3: [a.sharp / 100, a.fade / 100, a.grain / 100, a.vignette / 100], flare: (a.flare || 0) / 100 }; };
 const RAW_ADJ = { adj: [1, 1, 1], a2: [0, 0, 0, 0], a3: [0, 0, 0, 0], flare: 0 };
+// does the picture on screen get a date? A stamp on every filter is for new pix: one opened from a file may have its date already
+const stamped = (fx = st.fx) => !st.peek && !astroOn() && prints.shows(fx, st.screen === "camera" || st.restamp);
 const untouched = () => st.meter === 1 && Object.keys(S0).every(k => st.adj[k] === S0[k]);
 const isExplicit24 = () => ((st.screen === "camera" && st.mode === "video") || (rec && !rec.file)) && st.fps === 24;
-const nativeLive = () => !nat.on && st.screen === "camera" && ready() && !rec && !st.trail && !astroOn() && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched()));
+const nativeLive = () => !nat.on && st.screen === "camera" && ready() && !rec && !st.trail && !astroOn() && !isExplicit24() && (st.peek || (st.fx === FX[0] && untouched() && !stamped()));
 let rawCamOn = false;
 function syncRawCam() {
   const on = nativeLive();
@@ -130,7 +118,7 @@ const sizeOf = fx => st.sizes[fx.id] ?? fx.size ?? 50;
 function colsFor(fx) { if (!fx.cols) return 100; const [a, d, z] = fx.cols, s = sizeOf(fx) / 50; return Math.round(s < 1 ? z * (d / z) ** s : d * (a / d) ** (s - 1)); }
 const paint = (o = {}) => eng.render(paintArgs(o));
 function paintArgs(o = {}) { const fx = o.fx || (st.peek ? FX[0] : st.fx), raw = fx === FX[0], night = raw && !st.peek && astroOn();
-  return { fx, look: fx.look, cols: colsFor(fx), mix: (o.thumb ? fx.strength ?? 100 : st.strength) / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw && !night ? [0, 1] : lev, ...(night ? SKY_ADJ : raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, ...o }; }
+  return { fx, look: fx.look, cols: colsFor(fx), mix: (o.thumb ? fx.strength ?? 100 : st.strength) / 100, long: st.long, fixed: rec?.fixed, ...framing(), lev: raw && !night ? [0, 1] : lev, ...(night ? SKY_ADJ : raw && (st.peek || untouched()) ? RAW_ADJ : adjust(st.adj, raw)), time: performance.now() / 1000, stamp: o.thumbBtn ? prints.shows(fx, false) : stamped(fx), paper: fx.paper ? prints.paperFor() : null, ...o }; }
 
 let last = 0, camFps = 30, camSuspended = false;
 /* Preview size governor. Shrinks the preview only when this phone can't draw as fast as its camera really delivers.
@@ -409,10 +397,14 @@ function buildBar() {
     b.append(i, n); b.onclick = () => { sfx.click(); openPresets(); }; $("bar").prepend(b);
     if (list.length < 2) { const p = document.createElement("p"); p.id = "barEmpty"; p.textContent = "Save a filter with your own settings."; $("bar").append(p); }
   }
-  for (const c of $("cats").children) { const on = c.dataset.cat === st.cat; c.setAttribute("aria-selected", on); if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); }
+  for (const c of $("cats").children) { const on = c.dataset.cat === st.cat; c.setAttribute("aria-selected", on); c.tabIndex = on ? 0 : -1; if (on) c.scrollIntoView({ inline: "center", block: "nearest" }); }
   centerActiveInBar(false); syncFavBtn(); if (list.length) queueVisibleThumbs();
 }
-["Favs", "Mine", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
+["Favs", "Mine", ...CATS].forEach(c => { const b = document.createElement("button"); b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.setAttribute("role", "tab"); b.setAttribute("aria-controls", "bar"); b.onclick = () => { catScroll[st.cat] = $("bar").scrollLeft; st.cat = c; try { localStorage.lastCat = c; } catch { } sfx.tick(true); buildBar(); }; $("cats").append(b); });
+$("cats").onkeydown = e => {
+  const l = [...$("cats").children], at = l.indexOf(document.activeElement), to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: l.length - 1 }[e.key];
+  if (to === undefined || at < 0) return; e.preventDefault(); e.stopPropagation(); const b = l[(to + l.length) % l.length]; b.click(); b.focus();
+};
 let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) { st.strength = f.strength ?? 100; if (typeof wheel !== "undefined") wheel.chosen(f); if (!rec) resetFeed(); } sfx.tick(); dirty = true; try { localStorage.lastFx = f.id; } catch { } if (st.cat !== "Favs" && f !== FX[0] && f.cat !== st.cat) { catScroll[st.cat] = $("bar").scrollLeft; st.cat = f.cat; try { localStorage.lastCat = f.cat; } catch { } buildBar(); }
   // switching to Original always gives a clean, unfiltered camera; modes bring their own settings and shape
   if (f === FX[0]) { st.adj = { ...S0 }; st.strength = 100; st.meter = 1; levFresh = true; if (typeof resetProHw === "function") resetProHw(); if (st.saved) { if (!rec) setShape(st.saved.aspect, false); st.saved = null; } }
@@ -421,7 +413,7 @@ let nameT; function choose(f) { const prev = st.fx; st.fx = f; if (f !== prev) {
   for (const b of $("bar").children) { const on = b.dataset?.fx === f.id; if (b.dataset?.fx) b.setAttribute("aria-pressed", on); }
   centerActiveInBar(true);
   syncFavBtn();
-  $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); syncRawCam(); fit(); }
+  $("fxname").textContent = f.name; $("fxname").classList.add("on"); clearTimeout(nameT); nameT = setTimeout(() => $("fxname").classList.remove("on"), 1300); if (!$("adjbox").hidden) buildKnobs(); syncTex(); if (typeof stampUi !== "undefined") stampUi.sync(); syncRawCam(); fit(); }
 function setShape(i, persist = true) { st.aspect = i; levFresh = true; ($("aspectVal") || $("aspect")).textContent = SHAPES[i][0]; $("aspect").setAttribute("aria-label", "Shape: " + SHAPES[i][2]); if (persist) { try { localStorage.lastAspect = i; } catch { } if (st.saved) st.saved.aspect = i; } dirty = true; }
 setShape(st.aspect, false);
 $("aspect").onclick = () => { sfx.click(); setShape((st.aspect + 1) % SHAPES.length, true); };
@@ -442,8 +434,8 @@ function syncVolumeShutter() {
     ms.setVolumeShutter({ enabled }).catch(() => { });
   }
 }
-function go(screen) { st.screen = screen; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") st.long = previewMax(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
-  syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon(); if (typeof syncShot === "function") syncShot(); if (typeof recreate !== "undefined") recreate.sync(); if (typeof poselab !== "undefined") poselab.sync();
+function go(screen) { st.screen = screen; st.restamp = false; body.dataset.screen = screen; if (screen !== "camera") stopMic(); if (screen === "image") st.long = previewMax(); levFresh = dirty = true; st.peek = false; $("peekBadge").hidden = true; resetZoom(); setMenu(false); showAdj(screen === "camera" && st.mode === "pro"); buildBar();
+  syncTex(); syncVolumeShutter(); if (typeof syncHorizon === "function") syncHorizon(); if (typeof syncShot === "function") syncShot(); if (typeof recreate !== "undefined") recreate.sync(); if (typeof poselab !== "undefined") poselab.sync(); if (typeof stampUi !== "undefined") stampUi.sync();
   if (screen === "image") $("save").textContent = "Save pix"; if (screen === "video") $("save").textContent = "Save video"; }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; hw.track = null; hasHwTorch = false; $("torch").hidden = true; $("torch").setAttribute("aria-pressed", false); }
 function stopMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; }
@@ -603,10 +595,10 @@ async function snapCanvas(longSize, quick = false, plain = false) {
   const fl = $("flash"); if (fl && !calm && !flashOn) { fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on"); }
   const c = document.createElement("canvas");
   if (nat.on && st.screen === "camera") {
-    try { if (quick) { const shot = nat.shoot(longSize); await shot.taken; return shot; } const shot = await nat.photo(longSize, false, plain ? { fx: FX[0], look: undefined, lev: [0, 1], ...RAW_ADJ } : {}); dirty = true; return shot; } finally { if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120); }
+    try { if (quick) { const shot = nat.shoot(longSize); await shot.taken; return shot; } const shot = await nat.photo(longSize, false, plain ? { fx: FX[0], look: undefined, lev: [0, 1], ...RAW_ADJ, stamp: false } : {}); dirty = true; return shot; } finally { if (flashOn) setTimeout(() => $("screenFlash").classList.remove("on"), 120); }
   }
   // Direct native capture for untouched Original camera: bypasses WebGL sRGB conversion completely
-  if (st.screen === "camera" && (plain || (st.fx === FX[0] && untouched()))) {
+  if (st.screen === "camera" && (plain || (st.fx === FX[0] && untouched() && !stamped()))) {
     const [vw, vh] = dims(vid), cr = framing().crop;
     const sx = Math.min(cr[0], cr[0] + cr[2]) * vw, sy = cr[1] * vh, sw = Math.abs(cr[2]) * vw, sh = cr[3] * vh;
     const k = Math.min(1, longSize / Math.max(sw, sh));
@@ -638,7 +630,7 @@ async function photo() { if (snapping || !ready()) return; if (shotOn()) return 
 // finishes pix one after another, in the order they were taken
 let saves = Promise.resolve(), saving = 0;
 function savePix(made, name, open, look) {
-  saving++; made.catch(() => { });
+  saving++; stampUi.next(); made.catch(() => { });
   return saves = saves.then(() => made).then(blob => blob ? finish(blob, name, open, look) : toast("The pix couldn't be saved. Try a larger Size setting."))
     .catch(e => { console.error(e); toast("That pix couldn't be taken. Try again.", 2400); }).finally(() => { saving--; });
 }
@@ -665,8 +657,9 @@ async function booth() {
     const H = pad + fh * 4 + gap * 3 + foot;
     const outC = document.createElement("canvas"); outC.width = W; outC.height = H;
     const x = outC.getContext("2d");
-    x.fillStyle = "#181c22"; x.fillRect(0, 0, W, H);
-    x.strokeStyle = "#3a434f"; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4);
+    const tint = prints.paperOf(), ink = tint && prints.inkOn(tint);
+    if (tint) prints.fill(x, W, H, tint);
+    else { x.fillStyle = "#181c22"; x.fillRect(0, 0, W, H); x.strokeStyle = "#3a434f"; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4); }
     shots.forEach((sc, i) => {
       const y = pad + i * (fh + gap);
       x.fillStyle = "#0b0d10"; x.fillRect(pad - 3, y - 3, fw + 6, fh + 6);
@@ -675,12 +668,14 @@ async function booth() {
     });
     x.textBaseline = "middle";
     const fy = H - foot / 2;
-    x.font = '700 30px "Silkscreen", ui-monospace, monospace'; x.fillStyle = "#f5c542"; x.textAlign = "left";
-    x.fillText("PIXELR", pad, fy);
-    x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = "#9aa6b5"; x.textAlign = "right";
-    x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad, fy);
+    if (tint?.kind > 2) { x.fillStyle = prints.css(tint.a); x.fillRect(pad - 3, fy - 30, fw + 6, 60); } // a plain strip, so the words can be read on a pattern
+    const gapX = tint?.kind > 2 ? 14 : 0;
+    x.font = '700 30px "Silkscreen", ui-monospace, monospace'; x.fillStyle = ink ? ink[0] : "#f5c542"; x.textAlign = "left";
+    x.fillText("PIXELR", pad + gapX, fy);
+    x.font = '700 22px "Chakra Petch", system-ui, sans-serif'; x.fillStyle = ink ? ink[1] : "#9aa6b5"; x.textAlign = "right";
+    x.fillText(`PHOTO BOOTH · ${wmFmtTime(Date.now())}`, W - pad - gapX, fy);
     const blob = await new Promise(r => outC.toBlob(r, "image/jpeg", .94));
-    freeCanvas(outC);
+    freeCanvas(outC); stampUi.next();
     if (blob) await finish(blob, stamp() + "-booth.jpg", undefined, lookName());
   } finally {
     shots.forEach(freeCanvas);
@@ -828,8 +823,9 @@ async function stampWatermark(blob, ts, frame = wmFrame, look = "") {
     const chin = Math.max(88, Math.round(Math.min(iw, ih) * 0.18));
     const W = iw + side * 2, H = ih + side + chin;
     c.width = W; c.height = H; x = c.getContext("2d");
-    x.fillStyle = "#f4f1e8"; x.fillRect(0, 0, W, H);
-    x.fillStyle = "#dad5c8"; x.fillRect(side - 2, side - 2, iw + 4, ih + 4);
+    const tint = prints.paperOf(ts) || { kind: 1, a: [.957, .945, .91], b: [0, 0, 0] }, ink = prints.inkOn(tint), plate = tint.kind > 2;
+    prints.fill(x, W, H, tint);
+    x.fillStyle = "rgba(0, 0, 0, 0.11)"; x.fillRect(side - 2, side - 2, iw + 4, ih + 4);
     x.drawImage(im, side, side, iw, ih); if (owned) im.close();
     const base = Math.max(18, Math.round(Math.min(iw, ih) * 0.028));
     const fBrand = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
@@ -838,14 +834,16 @@ async function stampWatermark(blob, ts, frame = wmFrame, look = "") {
     x.textBaseline = "middle";
     x.font = fBrand; const bw = x.measureText("PIXELR").width;
     x.font = fMeta; const nw = name ? x.measureText(" · " + name).width : 0, rw = rightText ? x.measureText(rightText).width : 0;
-    const stacked = rightText && (bw + nw + rw + side * 2.5 > W);
+    const in1 = plate ? base * 0.7 : 0, left = side + in1, right = W - side - in1; // on a pattern the words sit on a plain plate
+    const stacked = rightText && (bw + nw + rw + side * 2.5 + in1 * 2 > W);
+    if (plate) { const ph = base * (stacked ? 3.3 : 2); x.fillStyle = prints.css(tint.a); x.fillRect(side, cy - ph / 2, iw, ph); }
     const y1 = stacked ? side + ih + chin * 0.36 : cy;
-    x.textAlign = "left"; x.font = fBrand; x.fillStyle = "#1c2026"; x.fillText("PIXELR", side, y1);
-    if (name) { x.font = fMeta; x.fillStyle = "#3a424d"; x.fillText(" · " + name, side + bw, y1); }
+    x.textAlign = "left"; x.font = fBrand; x.fillStyle = ink[0]; x.fillText("PIXELR", left, y1);
+    if (name) { x.font = fMeta; x.fillStyle = ink[1]; x.fillText(" · " + name, left + bw, y1); }
     if (rightText) {
-      x.font = fMeta; x.fillStyle = "#5c6572";
-      if (stacked) { x.textAlign = "left"; x.fillText(rightText, side, side + ih + chin * 0.68); }
-      else { x.textAlign = "right"; x.fillText(rightText, W - side, cy); }
+      x.font = fMeta; x.fillStyle = ink[2];
+      if (stacked) { x.textAlign = "left"; x.fillText(rightText, left, side + ih + chin * 0.68); }
+      else { x.textAlign = "right"; x.fillText(rightText, right, cy); }
     }
     const outB = await new Promise(r => c.toBlob(r, "image/jpeg", .94));
     freeCanvas(c);
@@ -857,13 +855,15 @@ async function stampWatermark(blob, ts, frame = wmFrame, look = "") {
     const side = Math.max(18, Math.round(Math.min(iw, ih) * 0.032));
     const W = iw + side * 2, H = ih + bar * 2;
     c.width = W; c.height = H; x = c.getContext("2d");
-    x.fillStyle = "#101317"; x.fillRect(0, 0, W, H);
-    x.fillStyle = "#2b323b"; x.fillRect(side - 2, bar - 2, iw + 4, ih + 4);
+    const tint = prints.paperOf(ts), ink = tint && prints.inkOn(tint);
+    if (tint) prints.fill(x, W, H, tint); else { x.fillStyle = "#101317"; x.fillRect(0, 0, W, H); }
+    if (tint?.kind > 2) { x.fillStyle = prints.css(tint.a); const q = Math.round(bar * 0.34); x.fillRect(0, bar - q, W, q); x.fillRect(0, bar + ih, W, q); }
+    x.fillStyle = tint ? "rgba(0, 0, 0, 0.3)" : "#2b323b"; x.fillRect(side - 2, bar - 2, iw + 4, ih + 4);
     x.drawImage(im, side, bar, iw, ih); if (owned) im.close();
     // Sprocket holes along top and bottom film borders
     const sh = Math.round(bar * 0.42), sw = Math.round(sh * 0.72), pitch = Math.round(sw * 2.2);
     const syTop = Math.round(bar * 0.16), syBot = H - syTop - sh;
-    x.fillStyle = "#262c35";
+    x.fillStyle = tint ? ink[0] === "#ffffff" ? "#f4f1e8" : "#1b1b1e" : "#262c35";
     for (let sx = side; sx + sw <= W - side; sx += pitch) {
       x.fillRect(sx, syTop, sw, sh);
       x.fillRect(sx, syBot, sw, sh);
@@ -871,7 +871,7 @@ async function stampWatermark(blob, ts, frame = wmFrame, look = "") {
     const base = Math.max(13, Math.round(bar * 0.24));
     x.textBaseline = "middle";
     x.font = `700 ${base}px "Silkscreen", ui-monospace, monospace`;
-    x.fillStyle = "#f5c542";
+    x.fillStyle = ink ? ink[0] : "#f5c542";
     x.textAlign = "left"; x.fillText("36A", side, Math.round(bar * 0.78));
     x.textAlign = "right"; x.fillText(look ? look.toUpperCase() : "PIXELR 400", W - side, Math.round(bar * 0.78));
     const botY = H - Math.round(bar * 0.78);
@@ -923,6 +923,7 @@ function syncWmUI(video) {
   $("wmTimeWrap").hidden = !on;
   $("wmLookWrap").hidden = !on || !origLook;
   document.querySelectorAll("#frameBar button").forEach(b => b.setAttribute("aria-pressed", b.dataset.frame === wmFrame));
+  $("wmInks").hidden = video || !["polaroid", "film35"].includes(wmFrame); if (typeof stampUi !== "undefined") stampUi.sync();
 }
 function queueReframe(blob, mine, name) {
   clearTimeout(reframeT); ready2 = {};
@@ -1106,6 +1107,7 @@ window.__pixelrBack = () => {
   if ($("gal").open) { $("gal").close(); return true; }
   if (!$("camMenu").hidden) { setMenu(false); return true; }
   if (!$("huebox").hidden) { wheel.show(false); return true; }
+  if (stampUi.opened) { stampUi.close(); return true; }
   if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); return true; }
   if (st.screen !== "camera") { leave(); return true; }
   return false;
@@ -1291,12 +1293,12 @@ $("setReset").onclick = () => {
   const b = $("setReset");
   if (!b.textContent.startsWith("Tap")) { b.textContent = "Tap again to reset"; return; }
   try {
-    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "astro", "updLater", "layout", "tones", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
+    ["sfx", "haptics", "mirror", "horizon", "review", "eis", "ois", "photoMax", "vidRes", "vidFps", "defaultFacing", "autosave", "wmFrame", "wmOn", "wmName", "wmLoc", "wmTime", "wmLook", "contrast", "astro", "updLater", "layout", "tones", "lastFx", "lastCat", "lastAspect", "grid"].forEach(k => localStorage.removeItem(k));
   } catch { }
   sfx.on = true; sfx.haptics = true; st.mirror = true; st.horizon = false; st.review = false; st.eis = false; st.ois = true; st.photoMax = 2400; st.vidRes = 1080; st.fps = 60; applyFps(); st.strength = 100; st.adj = { ...S0 }; st.saved = null; wmFrame = "none";
   for (const k in catScroll) delete catScroll[k];
   setShot(0); Object.assign(sky, { type: "stars", secs: 30, shutter: 0, iso: 0, ev: 0, follow: true, red: false, open: true }); syncAstro();
-  layout.clear(); wheel.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
+  prints.clear(); stampUi.sync(); setContrast(false); layout.clear(); wheel.clear(); st.grid = 0; markGrid(); drawGrid(); if (typeof syncHorizon === "function") syncHorizon();
   if (!$("adjbox").hidden) buildKnobs();
   $("wmName").value = ""; $("wmLoc").value = ""; $("wmTime").checked = $("wmLook").checked = true;
   $("autoSave").checked = false; $("autoSave").dispatchEvent(new Event("change"));
@@ -1307,7 +1309,9 @@ $("setReset").onclick = () => {
 /* ---------- Desktop / Keyboard shortcuts ---------- */
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") || e.target.closest("input,textarea,select,[contenteditable]")) return;
+  if (e.key === "Escape" && stampUi.opened) return stampUi.close();
   if (e.code === "Space" && st.screen === "camera") {
+    if (e.target.closest("button:focus-visible")) return; // reached with the keyboard, so it presses that button
     if (e.target.closest("button")) e.target.blur();
     e.preventDefault(); $("shutter").click();
   } else if (astroOn() && e.key.startsWith("Arrow")) {
@@ -1330,6 +1334,11 @@ const CHANGELOG = [
     build: 31,
     label: "v1.1.1",
     items: [
+      ["A date stamp your way:", "Tap Date stamp, then drag it anywhere on the picture. Choose its color, size, format and day, turn it sideways, or put it on every filter."],
+      ["Colored frames:", "Tap Frame for 16 colors and patterns, one of your own, or a surprise for every pix. They work on print filters, Polaroid, 35mm and Booth strips."],
+      ["A new look:", "A matte black camera with a round shutter, clearer icons and larger buttons."],
+      ["All filters in one place:", "Tap the filter's name to see every filter with a live picture, and star the ones you like."],
+      ["Easier to read:", "Settings has a High contrast switch."],
       ["Put a video together:", "In your pix, tap Select, choose videos and pix, then Make a video. Split, trim, move, speed up, mute or copy each one, with undo and a song under it all."],
       ["Clip your videos:", "Open a video in your pix and tap Clip. Drag the ends to choose a part, then keep it as a new video. The original stays as it is."],
       ["Instant GIFs:", "In Clip, choose GIF to turn up to 6 seconds into a looping GIF, with your filter on it."],

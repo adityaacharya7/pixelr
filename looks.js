@@ -3,25 +3,18 @@
 const SOFT = `float u=R.x/400.;vec2 v=p/R;`;
 const GRAIN = a => `k+=(vn(p/u*1.5+jit()*.37)-.5)*${a};`;
 const VIG = a => `k*=1.-${a}*pow(length(v-.5)*1.25,3.);`;
-const STAMP = `float bx(vec2 q,vec2 c,vec2 h){vec2 d=abs(q-c)-h;return smoothstep(.03,-.03,max(d.x,d.y));}
-float seg(vec2 q,int n){int B[10]=int[10](63,6,91,79,102,109,125,7,127,111);int b=B[n];float r=0.;
-if((b&1)>0)r+=bx(q,vec2(.5,.06),vec2(.33,.05));if((b&2)>0)r+=bx(q,vec2(.92,.28),vec2(.08,.17));if((b&4)>0)r+=bx(q,vec2(.92,.72),vec2(.08,.17));if((b&8)>0)r+=bx(q,vec2(.5,.94),vec2(.33,.05));
-if((b&16)>0)r+=bx(q,vec2(.08,.72),vec2(.08,.17));if((b&32)>0)r+=bx(q,vec2(.08,.28),vec2(.08,.17));if((b&64)>0)r+=bx(q,vec2(.5,.5),vec2(.33,.05));return min(r,1.);}
-float stamp(vec2 p){float w=min(R.x,R.y)*.03,a=w*1.45;vec2 z=p-vec2(R.x-a*8.-w*1.6,R.y-w*4.);if(z.x<0.||z.y<0.||z.y>w*1.8||z.x>a*8.)return 0.;
-int i=int(z.x/a);vec2 q=vec2((z.x-float(i)*a)/w,z.y/(w*1.8));if(q.x>1.||i==2||i==5)return 0.;float n=i<2?D.x:i<5?D.y:D.z;int d=int(n+.5);d=(i%3==0)?(d/10)%10:d%10;return seg(q,d);}`;
-
 FX.push(
   { id: "golden", name: "Golden hour", cat: "Aesthetic", code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.),b=S(p,24.*u);float l=L(k);k=mix(k,1.-(1.-k)*(1.-b*b),.35);k*=mix(vec3(1.02,.90,.86),vec3(1.14,1.0,.74),l);
     k+=vec3(.55,.28,.06)*.75*smoothstep(1.05,0.,length((v-vec2(.95,.05))*vec2(1.,.9)));k=mix(vec3(L(k)),k,1.1);${GRAIN(".03")}${VIG(".35")}return k;}` },
   { id: "dreamy", name: "Dreamy", cat: "Aesthetic", code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.6*u),b=S(p,14.*u),w=S(p,40.*u);k=1.-(1.-k*.92)*(1.-b*b*.55)*(1.-w*w*.25);k=mix(vec3(L(k)),k,.9);
     k=k*vec3(.96,.90,.95)+vec3(.075,.05,.085);vec2 g=floor(p/(34.*u)),f=fract(p/(34.*u))-.5;float h=h21(g);vec2 o=(vec2(h21(g+4.),h21(g+9.))-.5)*.6;float d=length(f-o),br=smoothstep(.55,.9,L(S((g+.5+o)*34.*u,6.*u)));
     float tw=.6+.4*sin(T*2.+h*40.);vec2 a=abs(f-o);k+=step(.72,h)*br*tw*(.004/(a.x*a.y*60.+.006))*smoothstep(.32,0.,d)*.8;return k;}` },
-  { id: "digicam", name: "2000s digicam", cat: "Aesthetic", code: STAMP + `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.);k+=(k-S(p,3.*u))*.9;k=mix(vec3(L(k)),k,1.18)*vec3(.97,1.01,1.07);k=smoothstep(-.04,.90,k);
-    k+=(h21(floor(p/u/1.1)+jit())-.5)*.07*(1.2-L(k));float s=stamp(p),g=stamp(p+vec2(1.2*u,0.))+stamp(p-vec2(1.2*u,0.));k=mix(k,vec3(1.,.62,.16),clamp(s+g*.2,0.,1.));return k;}` },
-  { id: "party", name: "Party flash", cat: "Aesthetic", code: STAMP + `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.2*u);float f=smoothstep(.95,.1,length((v-vec2(.5,.45))*vec2(1.,1.1)));k*=.42+1.05*f;k=k/(k*.28+.76);
-    k=k*vec3(1.05,1.,.90)+vec3(.0,.028,.022)*(1.-L(k));k=mix(vec3(L(k)),k,1.2);${GRAIN(".12")}k=mix(k,vec3(1.,.42,.10),stamp(p)*.95);return k;}` },
-  { id: "instant", name: "Instant photo", cat: "Aesthetic", code: `vec3 fx(vec2 p){${SOFT}float m=min(R.x,R.y)*.055,b=min(R.x,R.y)*.20;vec2 I=R-vec2(2.*m,m+b),q=(p-m)/I;
-    if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)return vec3(.955,.945,.92)*(.975+.04*vn(p/u*1.2));vec2 z=R*.5+(q-.5)*I*min(R.x/I.x,R.y/I.y);vec3 k=S(z,1.3*u);k=mix(k,S(z,10.*u),.15);k=mix(vec3(L(k)),k,.86);
+  { id: "digicam", name: "2000s digicam", cat: "Aesthetic", date: [1, .6, .14], code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.);k+=(k-S(p,3.*u))*.9;k=mix(vec3(L(k)),k,1.18)*vec3(.97,1.01,1.07);k=smoothstep(-.04,.90,k);
+    k+=(h21(floor(p/u/1.1)+jit())-.5)*.07*(1.2-L(k));return k;}` },
+  { id: "party", name: "Party flash", cat: "Aesthetic", date: [1, .42, .1], code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.2*u);float f=smoothstep(.95,.1,length((v-vec2(.5,.45))*vec2(1.,1.1)));k*=.42+1.05*f;k=k/(k*.28+.76);
+    k=k*vec3(1.05,1.,.90)+vec3(.0,.028,.022)*(1.-L(k));k=mix(vec3(L(k)),k,1.2);${GRAIN(".12")}return k;}` },
+  { id: "instant", name: "Instant photo", cat: "Aesthetic", paper: 1, inset: (W, H) => { const M = Math.min(W, H), m = M * .055; return [m, m, W - m, H - M * .2]; }, code: `vec3 fx(vec2 p){${SOFT}float m=min(R.x,R.y)*.055,b=min(R.x,R.y)*.20;vec2 I=R-vec2(2.*m,m+b),q=(p-m)/I;
+    if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)return paper(p,vec3(.955,.945,.92))*(.975+.04*vn(p/u*1.2));vec2 z=R*.5+(q-.5)*I*min(R.x/I.x,R.y/I.y);vec3 k=S(z,1.3*u);k=mix(k,S(z,10.*u),.15);k=mix(vec3(L(k)),k,.86);
     k=vec3(.07,.085,.10)+k*vec3(.93,.90,.80);k=mix(k,smoothstep(0.,1.,k),.4);vec2 e=min(q,1.-q)*I;k*=.80+.20*smoothstep(0.,22.*u,min(e.x,e.y));k+=vec3(.10,.05,.0)*(1.-q.y)*.6;${GRAIN(".05")}return k;}` },
   { id: "cinema", name: "Movie still", cat: "Aesthetic", code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.);float l=L(k);k=mix(k,smoothstep(0.,1.,k),.55);k+=mix(vec3(-.05,.035,.075),vec3(.075,.018,-.065),smoothstep(.12,.72,l));
     k=mix(vec3(L(k)),k,1.05);k+=S(p,18.*u)*S(p,18.*u)*vec3(.10,.07,.04);${GRAIN(".045")}${VIG(".5")}return k;}` },

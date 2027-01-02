@@ -487,7 +487,7 @@ public class NativeCameraPlugin extends Plugin implements NativeEngine.Events {
         NativeEngine.Spec s = new NativeEngine.Spec();
         s.w = o.getInt("W"); s.h = o.getInt("H"); s.c = (float) o.getDouble("c"); s.ch = (float) o.getDouble("ch"); s.mix = (float) o.getDouble("mix");
         s.zoom = (float) o.optDouble("zoom", 1); s.crop = floats(o, "crop"); s.lev = floats(o, "lev"); s.adj = floats(o, "adj"); s.a2 = floats(o, "a2"); s.a3 = floats(o, "a3");
-        s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect");
+        s.p = floats(o, "p"); s.lookP = floats(o, "lookP"); s.rect = floats(o, "rect"); s.stamp = floats(o, "stamp"); s.paper = floats(o, "paper");
         s.fx = o.isNull("fx") ? null : o.getString("fx"); s.look = o.isNull("look") ? null : o.getString("look"); s.chars = o.isNull("chars") ? null : o.getString("chars");
         JSONArray glow = o.optJSONArray("glow"), size = o.optJSONArray("glowSize");
         if (glow != null && size != null) { s.glow = new String[glow.length()]; for (int i = 0; i < s.glow.length; i++) s.glow[i] = glow.getString(i); s.glowW = size.getInt(0); s.glowH = size.getInt(1); }

@@ -12,7 +12,11 @@ const poselab = (() => {
   // It starts clear of the buttons that lie over the camera, unless they leave too little room
   let bars = [0, 0]; // the parts of the picture under the buttons at the top and at the bottom
   function measure() { const o = over.getBoundingClientRect(), bar = $("stageBar").getBoundingClientRect(); if (!o.height || !bar.height || counting || snapping) return; let t = 0, b = 0;
-    for (const e of [...document.querySelectorAll("#top .slot"), $("stageBar")]) { const r = e.getBoundingClientRect(); if (!r.height || r.right <= o.left || r.left >= o.right || r.bottom <= o.top || r.top >= o.bottom) continue; if (e.id === "stageBar") b = o.bottom - r.top + PAD; else t = Math.max(t, r.bottom - o.top + PAD); }
+    // the parts taken by the buttons between x0 and x1
+    const taken = (x0, x1) => { t = b = 0; for (const e of document.querySelectorAll("#top .slot, #stageBar .slot")) { const r = e.getBoundingClientRect(); if (!r.height || r.right <= x0 || r.left >= x1 || r.bottom <= o.top || r.top >= o.bottom) continue; if (e.parentElement.id === "stageBar") b = Math.max(b, o.bottom - r.top + PAD); else t = Math.max(t, r.bottom - o.top + PAD); } };
+    taken(o.left, o.right);
+    // on a tiny screen that leaves too little, so only the buttons beside or over the pose itself count
+    if (pose && t + b > o.height * .4) { const [, , w, h] = poseFigure.box(pose), half = Math.min(o.width * .94, o.height * .86 * w / h) / 2 + PAD, mid = (o.left + o.right) / 2; taken(mid - half, mid + half); }
     const k = Math.min(1, o.height * .4 / (t + b || 1)) / o.height; bars = [t * k, b * k]; }
   function rest(W, H) { const [, , w, h] = poseFigure.box(pose), [t, u] = bars, k = Math.min(W * .94 / w, H * (pose.cut ? Math.min(.8, 1 - t) : Math.min(.86, 1 - t - u)) / h), half = h * k / 2; return { w: w * k, h: h * k, y: pose.cut ? H - half : limit(H * .52, H * t + half, H * (1 - u) - half) }; }
   // S: how many pixels one screen pixel is. The outline keeps its thickness when the pose is made larger, and gets a soft edge that shows on any background

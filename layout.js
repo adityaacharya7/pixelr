@@ -7,7 +7,7 @@ const layout = (() => {
   const KINDS = {
     shutter: { name: "Shutter", w: 3, h: 3, W: 4, pw: 72, ph: 72 }, galBtn: { name: "Your pix", w: 2, h: 2, pw: 52, ph: 52 }, pick: { name: "Open a pix", w: 2, h: 2, pw: 52, ph: 52 }, flip: { name: "Switch camera", w: 2, h: 2, pw: 52, ph: 52 },
     menuBtn: { name: "Menu", w: 3, h: 2, pw: 66, ph: 44 }, adjust: { name: "Adjust", w: 2, h: 2, pw: 44, ph: 44 }, torch: { name: "Flashlight", w: 2, h: 2, pw: 44, ph: 44 },
-    zoom: { name: "Zoom", w: 2, h: 2, pw: 56, ph: 36 }, favBtn: { name: "Favorite", w: 2, h: 2, pw: 36, ph: 36 }, rndBtn: { name: "Random look", w: 2, h: 2, pw: 36, ph: 36 }
+    zoom: { name: "Zoom", w: 2, h: 2, pw: 56, ph: 44 }, favBtn: { name: "Favorite", w: 2, h: 2, pw: 44, ph: 44 }, rndBtn: { name: "Random look", w: 2, h: 2, pw: 44, ph: 44 }
   };
   const IDS = Object.keys(KINDS), pad = $("pad"), box = $("layBox"), homes = new Map(), upright = matchMedia("(orientation: portrait)"), way = () => upright.matches ? "p" : "l";
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), size = (id, z) => z === "bar" ? [KINDS[id].W || KINDS[id].w, 1] : [KINDS[id].w, KINDS[id].h];
@@ -108,7 +108,7 @@ const layout = (() => {
   function open() {
     if (st.screen !== "camera" || rec || snapping || counting) return toast("Go back to the camera first.", 2200);
     if (st.mode !== "photo") document.querySelector('[data-mode="photo"]').click(); else if (!$("adjbox").hidden) { showAdj(false); refreshThumbs(); }
-    setMenu(false); body.classList.add("lay-edit"); $("layItems").replaceChildren(); make(); box.showModal(); apply(); syncVolumeShutter();
+    if (stampUi.opened) stampUi.close(); setMenu(false); body.classList.add("lay-edit"); $("layItems").replaceChildren(); make(); box.showModal(); apply(); syncVolumeShutter();
     g = areas(); const l = all[way()]; isNormal = !l; draft = l && unpack(g, l) || normal(g);
     if (!draft) { shut(); return toast("The screen is too small to move buttons.", 2600); }
     say("Drag a button to a new place."); draw(); $("layTitle").focus();

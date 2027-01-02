@@ -31,7 +31,7 @@ const cropper = (() => {
     x.fillStyle = "rgba(13,16,20,.68)"; x.beginPath(); x.rect(0, 0, b.width, b.height); x.rect(l, t, w, h); x.fill("evenodd");
     const n = hold?.kind === "angle" ? 6 : 3; x.lineWidth = 1; x.strokeStyle = "rgba(255,255,255,.38)"; x.beginPath(); for (let i = 1; i < n; i++) { x.moveTo(l + w * i / n, t); x.lineTo(l + w * i / n, t + h); x.moveTo(l, t + h * i / n); x.lineTo(l + w, t + h * i / n); } x.stroke();
     x.strokeStyle = "#fff"; x.lineWidth = 1.5; x.strokeRect(l, t, w, h);
-    x.strokeStyle = "#f5c542"; x.lineWidth = 4; x.beginPath(); const e = Math.min(20, w / 3, h / 3);
+    x.strokeStyle = "#f6b030"; x.lineWidth = 4; x.beginPath(); const e = Math.min(20, w / 3, h / 3);
     for (const [p, q, i, j] of [[l, t, 1, 1], [l + w, t, -1, 1], [l, t + h, 1, -1], [l + w, t + h, -1, -1]]) { x.moveTo(p + i * e, q); x.lineTo(p, q); x.lineTo(p, q + j * e); } x.stroke(); }
   const again = () => { due ||= requestAnimationFrame(show); };
   function sync() { again();

@@ -118,7 +118,7 @@ FX.push(
 );
 
 /* ---------- digicams ---------- */
-const DIGI = STAMP + `float ln(float d,float t){return smoothstep(t,t*.4,abs(d));}
+const DIGI = `float ln(float d,float t){return smoothstep(t,t*.4,abs(d));}
   float hud(vec2 p){float m=min(R.x,R.y),t=.0055*m;vec2 a=abs(p-R*.5),h=vec2(.17,.13)*m;float d=max(a.x-h.x,a.y-h.y),r=ln(d,t)*step(h.x*.55,a.x)*step(h.y*.5,a.y);
     r+=step(max(a.x,a.y),t*.5)*0.+ln(a.x,t*.7)*step(a.y,.018*m)+ln(a.y,t*.7)*step(a.x,.018*m);vec2 b=p-vec2(.06*m,R.y-.085*m),q=b/m;
     if(q.x>-.01&&q.x<.1&&q.y>-.01&&q.y<.05){vec2 e=abs(q-vec2(.036,.019))-vec2(.036,.019);r+=ln(max(e.x,e.y),.005);r+=step(.074,q.x)*step(q.x,.081)*step(.011,q.y)*step(q.y,.027);r+=step(.009,q.x)*step(q.x,.063)*step(.009,q.y)*step(q.y,.029)*step(.25,fract((q.x-.009)/.018));}return min(r,1.);}
@@ -130,9 +130,10 @@ const DIGI = STAMP + `float ln(float d,float t){return smoothstep(t,t*.4,abs(d))
     k=mix(vec3(L(k)),k,PR[0].w);k=clamp(k,0.,1.);float c=PR[1].x;k=c>0.?mix(k,smoothstep(0.,1.,k),c):mix(k,.5+(k-.5)*.6,-c);k=PR[4].rgb+k*(1.-PR[4].rgb);
     float l=L(k),z=max(s,1.1*u);vec2 q=p/z+jit();k+=(h21(floor(q))-.5)*PR[1].z*(1.15-l);k+=(vec3(vn(q*.33),vn(q*.33+50.),vn(q*.33+90.))-.5)*PR[1].w*(1.2-l);
     if(PR[5].z>0.)k=floor(k*PR[5].z+bayer(floor(p/z)))/PR[5].z;if(PR[5].x>0.)k*=1.-PR[5].x*step(.5,fract(p.y/(3.2*u)));${VIG("PR[3].y")}
-    float o=PR[3].z;if(o>0.){float d=stamp(p),g=stamp(p+vec2(1.4*u,0.))+stamp(p-vec2(1.4*u,0.));vec3 t=o<1.5?vec3(1.,.58,.12):o<2.5?vec3(1.,.92,.35):vec3(.96);k=mix(k,t,clamp(d+g*.22,0.,1.));}if(PR[3].w>0.)k=mix(k,vec3(.97),hud(p)*.92);return k;}`;
+    if(PR[3].w>0.)k=mix(k,vec3(.97),hud(p)*.92);return k;}`;
+const DIGI_INK = [null, [1, .58, .12], [1, .92, .35], [.96, .96, .96]]; // the date of each little camera: none, amber, yellow or white
 const digi = (id, name, o) => { const { wb = [1, 1, 1], sat = 1, con = .1, sharp = .5, noise = .04, chroma = .03, res = 0, jpeg = 0, gain = 1, fringe = .4, flash = 0, vig = 0, date = 0, hud = 0, lift = [0, 0, 0], bloom = 0, lines = 0, smear = 0, depth = 0 } = o;
-  return { id: "d_" + id, name, cat: "Digicam", code: DIGI, p: [...wb, sat, con, sharp, noise, chroma, res, jpeg, gain, fringe, flash, vig, date, hud, ...lift, bloom, lines, smear, depth], ...(o.live ? { live: 1 } : {}) }; };
+  return { id: "d_" + id, name, cat: "Digicam", date: DIGI_INK[date], code: DIGI, p: [...wb, sat, con, sharp, noise, chroma, res, jpeg, gain, fringe, flash, vig, 0, hud, ...lift, bloom, lines, smear, depth], ...(o.live ? { live: 1 } : {}) }; };
 FX.push(
   digi("y2k", "Y2K", { wb: [.97, 1, 1.07], sat: 1.15, con: .3, sharp: .9, gain: 1.08, res: 900, noise: .06, date: 1, lift: [.01, .012, .03] }),
   digi("blue", "CCD blue", { wb: [.90, .99, 1.16], sat: 1.12, con: .2, sharp: .7, gain: 1.10, noise: .05, fringe: .8, bloom: .18, lift: [.01, .02, .06] }),
@@ -159,8 +160,8 @@ FX.push(
   const n = FX.find(f => f.id === "d_nightshot"); n.code = DIGI.replace("k=PR[4].rgb+k*(1.-PR[4].rgb);", "k=L(k)*vec3(.42,1.1,.40)+vec3(.0,.05,.01);"); }
 
 /* ---------- old prints ---------- */
-const PRINT = STAMP + `float rb(vec2 p,vec2 c,vec2 h,float r){vec2 d=abs(p-c)-h+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
-  vec3 fx(vec2 p){${SOFT}float M=min(R.x,R.y),m=PR[0].x*M,e=PR[0].y*M;vec2 I=R-vec2(2.*m,2.*m+e),ce=vec2(R.x*.5,m+I.y*.5);vec3 pa=PR[1].rgb*(.975+.045*vn(p/u*1.1));float d=rb(p,ce,I*.5,PR[0].z*M);
+const PRINT = `float rb(vec2 p,vec2 c,vec2 h,float r){vec2 d=abs(p-c)-h+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
+  vec3 fx(vec2 p){${SOFT}float M=min(R.x,R.y),m=PR[0].x*M,e=PR[0].y*M;vec2 I=R-vec2(2.*m,2.*m+e),ce=vec2(R.x*.5,m+I.y*.5);vec3 pa=paper(p,PR[1].rgb)*(.975+.045*vn(p/u*1.1));float d=rb(p,ce,I*.5,PR[0].z*M);
     vec2 q=(p-m)/I,z=R*.5+(q-.5)*I*min(R.x/I.x,R.y/I.y);vec3 k=S(z,1.+PR[5].w*u);k=mix(k,S(z,12.*u),.12*step(.01,PR[5].w));
     float f=smoothstep(1.,.1,length((q-vec2(.5,.45))*vec2(1.,1.1)));k*=mix(1.,.42+1.12*f,PR[4].z);k=clamp(mix(vec3(L(k)),k,PR[2].w),0.,1.);float c=PR[3].w;k=c>0.?mix(k,smoothstep(0.,1.,k),c):mix(k,.5+(k-.5)*.6,-c);
     k=PR[2].rgb+k*(PR[3].rgb-PR[2].rgb);k*=1.-PR[4].y*pow(length(q-.5)*1.25,3.);k+=PR[6].x*vec3(.16,.07,-.03)*(vn(z/u*.012+4.)-.35);
@@ -169,11 +170,10 @@ const PRINT = STAMP + `float rb(vec2 p,vec2 c,vec2 h,float r){vec2 d=abs(p-c)-h+
       float s=h21(vec2(floor(a.x*.8),2.));o+=step(.992,s)*step(.5,vn(vec2(a.y*.02,s*90.)))*.45;k+=min(o,1.)*.5*PR[6].y;}
     if(PR[6].z>0.){float a=p.x/R.x+(vn(vec2(p.y/u*.05,1.))-.5)*.015-.47,b=p.y/R.y+(vn(vec2(p.x/u*.05,7.))-.5)*.012-.55,w=1.6*u/R.x;
       float n=smoothstep(w*2.4,0.,abs(a))*(.35+.65*vn(p/u*.35))+smoothstep(w*2.4*R.x/R.y,0.,abs(b))*(.35+.65*vn(p/u*.35+9.));k=mix(k,vec3(.93,.90,.84),clamp(n,0.,1.)*PR[6].z*.85);k*=1.-.14*PR[6].z*smoothstep(.05,0.,a)*step(0.,a);k*=1.+.07*PR[6].z*step(b,0.);}
-    if(PR[4].w>0.)k=mix(k,PR[5].rgb,stamp(p-vec2(-m,-m*1.-e)*1.)*.92);
     if(PR[6].w>0.){vec2 g=abs(p-ce)-I*.5;float t=.13*M;if(g.x+g.y>-t&&max(g.x,g.y)<.018*M)return vec3(.13,.12,.12)*(1.+.25*vn(p/u))*(1.-.35*smoothstep(-t+2.*u,-t,g.x+g.y));pa*=1.-.35*smoothstep(7.*u,0.,d);}
     k*=1.-.22*smoothstep(-5.*u,0.,d)*step(.001,m);return mix(k,pa,smoothstep(-.6*u,.6*u,d)*step(.001,m));}`;
 const print = (id, name, o) => { const { edge = .045, foot = 0, round = 0, paper = [.955, .945, .92], lift = [.06, .05, .05], hi = [.98, .95, .9], sat = .9, con = 0, grain = .06, vig = .1, flash = 0, date, soft = .4, blotch = 0, dust = 0, fold = 0, corners = 0 } = o;
-  return { id: "n_" + id, name, cat: "Nostalgia", code: PRINT, p: [edge, foot, round, 0, ...paper, 0, ...lift, sat, ...hi, con, grain, vig, flash, date ? 1 : 0, ...(date || [0, 0, 0]), soft, blotch, dust, fold, corners] }; };
+  return { id: "n_" + id, name, cat: "Nostalgia", date, ...(edge ? { paper: 1, inset: (W, H) => { const M = Math.min(W, H), m = edge * M; return [m, m, W - m, H - m - foot * M]; } } : {}), code: PRINT, p: [edge, foot, round, 0, ...paper, 0, ...lift, sat, ...hi, con, grain, vig, flash, 0, 0, 0, 0, soft, blotch, dust, fold, corners] }; };
 FX.push(
   print("disposable", "Disposable", { edge: 0, lift: [.03, .055, .05], hi: [1, .97, .86], sat: 1.15, con: .4, flash: .75, grain: .15, vig: .5, date: [1, .45, .12], soft: .8 }),
   print("print90", "1990s print", { edge: .035, lift: [.045, .03, .045], hi: [1, .97, .91], sat: 1.08, con: .28, grain: .06, date: [1, .32, .12] }),
@@ -183,12 +183,12 @@ FX.push(
   print("folded", "Folded pix", { edge: .035, paper: [.92, .88, .79], lift: [.11, .08, .06], hi: [.95, .88, .72], sat: .62, con: .05, grain: .09, blotch: .9, dust: .9, fold: 1, soft: .8 }),
   print("corners", "Pix album", { edge: .085, paper: [.36, .30, .24], lift: [.07, .055, .05], hi: [.97, .92, .81], sat: .80, con: .1, grain: .06, corners: 1, blotch: .4 }),
   print("dusty", "Dusty scan", { edge: 0, lift: [.08, .06, .075], hi: [.97, .93, .86], sat: .85, con: .12, grain: .12, dust: 1.3, vig: .3, blotch: .6 }),
-  { id: "n_booth", name: "Pix booth", cat: "Nostalgia", code: `vec3 fx(vec2 p){${SOFT}float m=.028*min(R.x,R.y);vec2 I=(R-3.*m)*.5,c=floor((p-m*.5)/(I+m)),q=(p-m-c*(I+m))/I;if(min(q.x,q.y)<0.||max(q.x,q.y)>1.)return vec3(.95,.945,.93)*(.98+.03*vn(p/u));
+  { id: "n_booth", name: "Pix booth", cat: "Nostalgia", paper: 1, code: `vec3 fx(vec2 p){${SOFT}float m=.028*min(R.x,R.y);vec2 I=(R-3.*m)*.5,c=floor((p-m*.5)/(I+m)),q=(p-m-c*(I+m))/I;if(min(q.x,q.y)<0.||max(q.x,q.y)>1.)return paper(p,vec3(.95,.945,.93))*(.98+.03*vn(p/u));
     float h=c.x+c.y*2.;vec2 z=(q-.5)*(.92-.05*h)+.5+vec2(.02,-.015)*(h-1.5);if(mod(h,3.)>1.5)z.x=1.-z.x;z*=R;float l=dot(S(z,1.3*u),vec3(.36,.5,.14));l=smoothstep(.02,.92,l*(1.04+.05*sin(h*2.4)));vec3 k=vec3(.05,.045,.05)+l*vec3(.92,.91,.88);k*=1.-.45*pow(length(q-.5)*1.25,3.);k+=(vn(p/u*1.5)-.5)*.09;return k;}` },
-  { id: "n_strip", name: "Film strip", cat: "Nostalgia", code: `vec3 fx(vec2 p){${SOFT}bool t=R.y>=R.x;vec2 z=t?p.yx:p,A=t?R.yx:R;float w=A.y,e=min(z.y,w-z.y)/w,pi=w*.088;vec3 b=vec3(.055,.04,.035);if(e<.115){float x=(fract(z.x/pi)-.5)*pi;vec2 d=abs(vec2(x,(e-.058)*w))-vec2(.021,.027)*w+.007*w;float s=length(max(d,0.))-.007*w;
+  { id: "n_strip", name: "Film strip", cat: "Nostalgia", paper: 1, inset: (W, H) => H >= W ? [W * .118, W * .012, W * .882, H - W * .012] : [H * .012, H * .118, W - H * .012, H * .882], code: `vec3 fx(vec2 p){${SOFT}bool t=R.y>=R.x;vec2 z=t?p.yx:p,A=t?R.yx:R;float w=A.y,e=min(z.y,w-z.y)/w,pi=w*.088;vec3 b=paper(p,vec3(.055,.04,.035));if(e<.115){float x=(fract(z.x/pi)-.5)*pi;vec2 d=abs(vec2(x,(e-.058)*w))-vec2(.021,.027)*w+.007*w;float s=length(max(d,0.))-.007*w;
       b+=vec3(.75,.32,.05)*step(e,.013)*step(.4,e*140.)*step(.62,h21(vec2(floor(z.x/(w*.012)),floor(z.x/(w*.5)))))*.9;return mix(vec3(.93,.92,.89),b,smoothstep(-.5*u,.5*u,s));}
     if(z.x<.012*w||A.x-z.x<.012*w)return b;vec3 k=S(p,1.1*u);k=mix(vec3(L(k)),k,1.1);k=mix(k,smoothstep(0.,1.,k),.35)*vec3(1.,.96,.88)+vec3(.03,.025,.03);${GRAIN(".08")}return k*smoothstep(.115,.119,e);}` },
-  { id: "n_mount", name: "Slide mount", cat: "Nostalgia", code: `vec3 fx(vec2 p){${SOFT}float M=min(R.x,R.y);vec2 h=R*.5-vec2(.13)*M,d=abs(p-R*.5)-h+.02*M;float s=length(max(d,0.))+min(max(d.x,d.y),0.)-.02*M;vec3 c=vec3(.90,.885,.84)*(.95+.07*vn(p/u*.7)+.03*vn(p/u*.08));
+  { id: "n_mount", name: "Slide mount", cat: "Nostalgia", paper: 1, inset: (W, H) => { const m = Math.min(W, H) * .13; return [m, m, W - m, H - m]; }, code: `vec3 fx(vec2 p){${SOFT}float M=min(R.x,R.y);vec2 h=R*.5-vec2(.13)*M,d=abs(p-R*.5)-h+.02*M;float s=length(max(d,0.))+min(max(d.x,d.y),0.)-.02*M;vec3 c=paper(p,vec3(.90,.885,.84))*(.95+.07*vn(p/u*.7)+.03*vn(p/u*.08));
     vec2 o=abs(p-R*.5)-(R*.5-.018*M);c*=1.-.12*smoothstep(1.2*u,0.,abs(max(o.x,o.y)));c*=1.-.3*smoothstep(3.*u,0.,s);if(s>0.)return c;vec2 z=R*.5+(p-R*.5)*min(R.x/(2.*h.x),R.y/(2.*h.y));vec3 k=S(z,1.);k=mix(vec3(L(k)),k,1.3);k=mix(k,smoothstep(0.,1.,k),.5)*vec3(1.02,.96,.88);k*=.35+.65*smoothstep(0.,-9.*u,s);${GRAIN(".05")}return k;}` },
   { id: "n_negative", name: "Negative", cat: "Nostalgia", code: `vec3 fx(vec2 p){${SOFT}vec3 k=S(p,1.);k=mix(k,smoothstep(0.,1.,k),.3);k=(1.-k)*vec3(.93,.60,.40)+vec3(.07,.03,.015);${GRAIN(".07")}return k;}` },
   { id: "n_double", name: "Double exposure", cat: "Nostalgia", code: `vec3 fx(vec2 p){${SOFT}vec3 a=S(p,1.),b=S(((vec2(1.-v.x,v.y)-.5)*.62+vec2(.5,.42))*R,2.*u);a=mix(vec3(L(a)),a,.85);b=mix(vec3(L(b)),b,.7);vec3 k=1.-(1.-a*.80)*(1.-b*vec3(.62,.50,.58));k=mix(k,smoothstep(.05,.95,k),.6)*vec3(1.,.95,.90)+vec3(.03,.02,.04);${GRAIN(".09")}${VIG(".4")}return k;}` },

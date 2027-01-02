@@ -5,7 +5,7 @@
 const GLSL_HEAD = `#version 300 es
 precision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;
 uniform sampler2D src,chars,glowTex;uniform sampler2DArray blocks,emoji;uniform sampler3D blockLut,emojiLut;
-uniform vec4 PR[8];uniform vec2 R,C;uniform vec3 D;uniform float T,F,X,M,flareAmt;out vec4 outc;
+uniform vec4 PR[8],ST[6],PA[2];uniform vec2 R,C;uniform float T,F,X,M,flareAmt;out vec4 outc;
 float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 S(vec2 p,float w){return textureLod(src,p/R,log2(max(w,1.))).rgb;}
 vec3 K(vec2 m){vec3 a=S(m,C.x*.7);return clamp(a+(a-S(m,C.x*3.))*.4,0.,1.);}
@@ -26,6 +26,15 @@ float dots(vec2 p,float s,float a,float v){vec2 q=rot(a)*p/s;float d=length(frac
 vec3 lensFlare(vec2 p){float j=h21(p),s=0.;vec3 t=vec3(0);for(int i=0;i<14;i++){float d=(float(i)+j)/14.;d=d*d*.42*R.x;float w=1.-float(i)/14.;
 for(int k=0;k<2;k++){vec3 a=S(p+vec2(k==0?d:-d,0),R.x/110.);float b=max(0.,L(a)-.74)/.26;t+=a*b*b*w;}}
 return min(t*vec3(.20,.38,.68),1.)*flareAmt;}
+// the color of a photo's frame at p: the filter's own, or the one chosen in prints.js. PA is color and kind, then the second color
+vec3 paper(vec2 p,vec3 own){int k=int(PA[0].w+.5);if(k==0)return own;if(k==1)return PA[0].rgb;float m=min(R.x,R.y),t=k==2?(p.x/R.x+p.y/R.y)*.5:k==3?step(.5,fract((p.x+p.y)/(m*.08))):mod(floor(p.x/(m*.0275))+floor(p.y/(m*.0275)),2.);return mix(PA[0].rgb,PA[1].rgb,t);}
+// the date stamp, in the digits of an old camera. ST is place, digit width and turn; color and length; then 16 characters (see prints.js)
+float stBar(vec2 q,vec2 c,vec2 h){vec2 d=abs(q-c)-h;return smoothstep(.03,-.03,max(d.x,d.y));}
+float stAt(vec2 p){float w=ST[0].z;vec2 z=p-ST[0].xy;if(ST[0].w>.5)z=vec2(z.y,w*1.8-z.x);float a=w*1.45;if(z.x<0.||z.y<0.||z.y>w*1.8)return 0.;int i=int(z.x/a);if(i>=int(ST[1].w+.5))return 0.;
+vec2 q=vec2((z.x-float(i)*a)/w,z.y/(w*1.8));int n=int(ST[2+i/4][i%4]+.5);if(q.x>1.||n==10)return 0.;if(n==11)return stBar(q,vec2(.7,.14),vec2(.08,.14));if(n==12)return stBar(q,vec2(.5,.3),vec2(.1,.06))+stBar(q,vec2(.5,.7),vec2(.1,.06));
+int B[10]=int[10](63,6,91,79,102,109,125,7,127,111);int b=B[n];float r=0.;
+if((b&1)>0)r+=stBar(q,vec2(.5,.06),vec2(.33,.05));if((b&2)>0)r+=stBar(q,vec2(.92,.28),vec2(.08,.17));if((b&4)>0)r+=stBar(q,vec2(.92,.72),vec2(.08,.17));if((b&8)>0)r+=stBar(q,vec2(.5,.94),vec2(.33,.05));
+if((b&16)>0)r+=stBar(q,vec2(.08,.72),vec2(.08,.17));if((b&32)>0)r+=stBar(q,vec2(.08,.28),vec2(.08,.17));if((b&64)>0)r+=stBar(q,vec2(.5,.5),vec2(.33,.05));return min(r,1.);}
 `;
 const CELL = `vec2 c=floor(p/C),m=(c+.5)*C,q=(p-c*C)/C;`;
 const rgb = h => [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16));
@@ -243,6 +252,7 @@ function packStats(list) {
 }
 function nearestTile(list, R, G, B) { let e = 1e9, best = 0; for (let k = 0; k < list.length; k++) { const a = list[k], m = (R + a[0]) / 512, x = (2 + m) * (R - a[0]) ** 2 + 4 * (G - a[1]) ** 2 + (3 - m) * (B - a[2]) ** 2 + (a[3] || 0); if (x < e) { e = x; best = k; } } return best; }
 
+const NO_STAMP = new Float32Array(24), NO_PAPER = new Float32Array(8);
 class Engine {
   constructor(canvas) {
     this.cv = canvas; this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
@@ -257,7 +267,6 @@ class Engine {
     this.pend = {}; this.par = gl.getExtension("KHR_parallel_shader_compile");
     this.maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
     this.tb = null; this.tbArr = null;
-    this._dateAt = -1e9; this._day = 1; this._mon = 1; this._yr = 26;
     gl.bindVertexArray(gl.createVertexArray());
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -315,7 +324,7 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
     gl.useProgram(p); ["src", "chars", "blocks", "emoji", "blockLut", "emojiLut", "glowTex"].forEach((k, i) => u[k] && gl.uniform1i(u[k], i));
     return { p, u, hasBlocks: !!(u.blocks || u.blockLut), hasEmoji: !!(u.emoji || u.emojiLut), hasChars: !!u.chars }; }
-  fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);" + (fx.lens ? "" : "if(M<.999)c=mix(S(p,1.),c,M);") + "if(flareAmt>0.)c=1.-(1.-c)*(1.-lensFlare(p));outc=vec4(c,1);}"; }
+  fxSource(fx) { return GLSL_HEAD + fx.code + "\nvoid main(){vec2 p=gl_FragCoord.xy;if(F>.5)p.y=R.y-p.y;vec3 c=clamp(fx(p),0.,1.);" + (fx.lens ? "" : "if(M<.999)c=mix(S(p,1.),c,M);") + "if(flareAmt>0.)c=1.-(1.-c)*(1.-lensFlare(p));if(ST[0].z>0.){vec2 g=vec2(R.x/285.,0);c=mix(c,ST[1].rgb,min(stAt(p)+(stAt(p+g)+stAt(p-g))*.22,1.)*.96);}outc=vec4(c,1);}"; }
   prog(fx) { const hit = this.progs[fx.code]; if (hit) return hit; const job = this.pend[fx.code]; delete this.pend[fx.code]; return this.progs[fx.code] = this.link(job ? "" : this.fxSource(fx), job); }
   /* true once a look can be drawn without freezing the live picture; otherwise compiles it in the background */
   warm(fx) { const gl = this.gl; if (!this.par) return true; let ok = true;
@@ -409,14 +418,14 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
   }
   /* a third of the picture's size; thumbnails are small enough already */
   glowSize(W, H) { const k = Math.max(W, H) > 700 ? 3 : 1; return [Math.max(2, Math.round(W / k)), Math.max(2, Math.round(H / k))]; }
-  _runFx(P, W, H, c, ch, flip, fx, time, mixAmt, flare = 0) {
-    const gl = this.gl, u = P.u, nowMs = performance.now();
-    if (nowMs - this._dateAt > 30000) { const d = new Date(); this._day = d.getDate(); this._mon = d.getMonth() + 1; this._yr = d.getFullYear() % 100; this._dateAt = nowMs; }
+  _runFx(P, W, H, c, ch, flip, fx, time, mixAmt, flare = 0, stamp = null, paper = null) {
+    const gl = this.gl, u = P.u;
     gl.useProgram(P.p);
     if (u["PR[0]"]) gl.uniform4fv(u["PR[0]"], fx.p32 ??= Object.assign(new Float32Array(32), fx.p));
     gl.uniform2f(u.R, W, H);
     if (u.C) gl.uniform2f(u.C, c, ch);
-    if (u.D) gl.uniform3f(u.D, this._day, this._mon, this._yr);
+    if (u["ST[0]"]) gl.uniform4fv(u["ST[0]"], stamp || NO_STAMP);
+    if (u["PA[0]"]) gl.uniform4fv(u["PA[0]"], paper || NO_PAPER);
     if (u.T) gl.uniform1f(u.T, time % 1000);
     gl.uniform1f(u.F, flip);
     if (u.X) gl.uniform1f(u.X, this.tiles ? 1 : 0);
@@ -461,13 +470,13 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     tb.s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
   }
-  /* o: {fx,cols,long,fixed,crop:[x,y,w,h],aspect,lev,adj,time,thumb,thumbBtn} ; call upload() first */
+  /* o: {fx,cols,long,fixed,crop:[x,y,w,h],aspect,lev,adj,time,thumb,thumbBtn,stamp,paper} ; call upload() first */
   render(o) {
     const gl = this.gl; if (gl.isContextLost()) return null;
     const { W, H, c, ch } = this.layout(o.fx, o.aspect, o.long, o.cols, o.fixed);
     const dst = o.thumb ? this.buffer("to", W, H, false) : null;
     // Direct single-pass path for Original & passthrough modes (Portrait/Food/Pets): no FBO, no mipmap
-    if (o.fx.code === FX[0].code && !o.look && !(o.flare > 0)) {
+    if (o.fx.code === FX[0].code && !o.look && !(o.flare > 0) && !o.stamp) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
       if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
       gl.viewport(0, 0, W, H);
@@ -516,7 +525,7 @@ void main(){vec3 c=texture(src,gl_FragCoord.xy/R).rgb;o=vec4(c*mix(smoothstep(.1
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
     if (!dst && (this.cv.width !== W || this.cv.height !== H)) { this.cv.width = W; this.cv.height = H; }
     gl.viewport(0, 0, W, H);
-    this._runFx(P, W, H, c, ch, dst ? 0 : 1, o.fx, o.time, mixAmt, o.flare);
+    this._runFx(P, W, H, c, ch, dst ? 0 : 1, o.fx, o.time, mixAmt, o.flare, o.stamp && prints.stampFor(o.fx, W, H), o.paper);
     if (dst) {
       if (o.thumbBtn) { this._kickThumbRead(W, H, o.thumbBtn, o.fx.id); return null; }
       const d = new Uint8ClampedArray(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return new ImageData(d, W, H);

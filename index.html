@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pixelr</title>
 <meta name="description" content="A camera full of digicams, films and old photo styles. Snap a pix, pick a look, share it.">
-<meta name="theme-color" content="#0d1014">
+<meta name="theme-color" content="#161617">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pixelr">
 <link rel="manifest" href="manifest.webmanifest">
@@ -37,6 +37,8 @@
       <button class="m-btn" id="timer" data-i="timer" aria-label="Timer: off" aria-pressed="false"><span class="m-ico"></span><span class="m-lbl">Timer</span><span class="m-val" id="timerVal">Off</span></button>
       <button class="m-btn" id="gridBtn" data-i="grid" aria-label="Grid lines" aria-pressed="false"><span class="m-ico"></span><span class="m-lbl">Grid</span></button>
       <button class="m-btn" id="sfxBtn" data-i="sound" aria-label="Camera sounds" aria-pressed="true"><span class="m-ico"></span><span class="m-lbl">Sounds</span></button>
+      <button class="m-btn" id="stampMenu" data-i="stamp"><span class="m-ico"></span><span class="m-lbl">Date stamp</span></button>
+      <button class="m-btn" id="frameMenu" data-i="frame"><span class="m-ico"></span><span class="m-lbl">Frame</span></button>
       <button class="m-btn m-full" id="shotBtn" aria-label="Shot type: single" aria-pressed="false"><span class="m-lbl">Shot</span><span class="m-val" id="shotVal">Single</span></button>
     </div>
     <button class="m-btn m-full" id="setBtn" data-i="gear" aria-label="Camera and app settings"><span class="m-ico"></span><span class="m-lbl">Settings &amp; Updates</span></button>
@@ -58,6 +60,7 @@
   <div id="rcSteps" role="group" aria-label="Poses" hidden></div>
   <button class="slot text" id="tex" hidden>Textures</button>
   <button class="slot" id="hueBtn" aria-label="Change this filter's color" aria-expanded="false" aria-controls="huebox" hidden><canvas></canvas></button>
+  <button type="button" id="stampGrip" aria-label="Move the date stamp. Drag it, or use the arrow keys" hidden></button>
   <div id="count" aria-live="assertive"></div>
   <div id="rectime" hidden></div>
   <div id="peekBadge" aria-hidden="true" hidden>ORIGINAL</div>
@@ -67,6 +70,11 @@
 </main>
 <section id="panel">
   <div id="fxbox">
+    <div id="deck">
+      <button type="button" id="deckFx" aria-haspopup="dialog"><span class="deck-face" data-i="film"></span><span class="deck-txt"><small>Filter</small><b id="deckName"></b></span></button>
+      <button type="button" id="deckStamp" aria-controls="stampBox" aria-expanded="false"><span class="deck-lcd" id="deckLcd" aria-hidden="true"></span><small>Date stamp</small></button>
+      <button type="button" id="deckFrame" aria-controls="frameBox" aria-expanded="false"><canvas class="deck-sw" id="deckSw" width="48" height="48" aria-hidden="true"></canvas><span class="deck-txt"><small>Frame</small><b id="deckPaper"></b></span></button>
+    </div>
     <div id="catRow"><button id="findBtn" data-i="search" aria-label="Find a filter"></button><div id="cats" role="tablist" aria-label="Effect groups"></div></div>
     <div id="bar"></div>
   </div>
@@ -83,6 +91,21 @@
       <div id="hueDots"></div>
       <div class="row"><button type="button" class="big" id="hueReset">Reset</button><button type="button" class="big" id="hueDone">Filters</button></div>
     </div>
+  </div>
+  <div id="stampBox" class="tray" role="group" aria-label="Date stamp" hidden>
+    <div class="tray-head"><div class="seg" id="stOn" role="group" aria-label="Which pix get a date"><button type="button" data-v="auto">By filter</button><button type="button" data-v="on">Always</button><button type="button" data-v="off">Off</button></div><button type="button" class="tray-done" id="stDone">Done</button></div>
+    <div class="tray-body" id="stBody">
+      <div id="stPad" role="group" aria-label="Position"></div>
+      <div id="stOpts">
+        <div class="swipe" id="stInk" role="group" aria-label="Color"></div>
+        <div class="swipe" id="stFmt" role="group" aria-label="Format"></div>
+        <div class="swipe" id="stMore"><div class="chips" id="stSize" role="group" aria-label="Size"></div><button type="button" class="chip" id="stTurn" aria-pressed="false">Sideways</button><label class="chip" id="stDayWrap"><span id="stDayTxt">Today</span><input type="date" id="stDay" aria-label="Date to print. Empty means today"></label><button type="button" class="chip" id="stNow" hidden>Use today</button></div>
+      </div>
+    </div>
+  </div>
+  <div id="frameBox" class="tray" role="group" aria-label="Frame" hidden>
+    <div class="tray-head"><div class="seg" id="frKind" role="group" aria-label="Frame added when saving"><button type="button" data-frame="none">None</button><button type="button" data-frame="stamp">Caption</button><button type="button" data-frame="polaroid">Polaroid</button><button type="button" data-frame="film35">35mm</button></div><button type="button" class="tray-done" id="frDone">Done</button></div>
+    <div class="tray-body"><canvas id="frLook" aria-hidden="true" hidden></canvas><div id="frSide"><div class="swatches" id="frInks" role="group" aria-label="Frame color"></div><p id="frSay" role="status"></p></div></div>
   </div>
   <div id="astroBox"><button type="button" id="skyFold" aria-expanded="true" aria-controls="skyRows"><span id="skySum"></span><i aria-hidden="true"></i></button><div id="skyRows"></div><small id="skyNote"></small></div>
   <div id="rcBox" role="group" aria-label="Recreate" hidden>
@@ -177,14 +200,15 @@
   <div id="wmbox">
     <div id="wmHead">
       <div id="frameBar" role="group" aria-label="Print frame">
-        <button type="button" data-frame="none" aria-pressed="true">Clean</button>
-        <button type="button" data-frame="stamp" aria-pressed="false">Stamp</button>
+        <button type="button" data-frame="none" aria-pressed="true">None</button>
+        <button type="button" data-frame="stamp" aria-pressed="false">Caption</button>
         <button type="button" data-frame="polaroid" aria-pressed="false">Polaroid</button>
         <button type="button" data-frame="film35" aria-pressed="false">35mm</button>
       </div>
       <label class="wm-chip" id="wmLookWrap" hidden><input type="checkbox" id="wmLook" checked><span>Filter</span></label>
       <label class="wm-chip" id="wmTimeWrap" hidden><input type="checkbox" id="wmTime" checked><span>Time</span></label>
     </div>
+    <div class="swatches" id="wmInks" role="group" aria-label="Frame color" hidden></div>
     <div id="wmFields" hidden>
       <input type="text" id="wmName" maxlength="32" placeholder="Your name" aria-label="Name for watermark" autocomplete="name">
       <div class="wm-locrow">
@@ -217,8 +241,10 @@
   <button class="big plain" id="texClose">Close</button>
   <small>The file is read on this device and never uploaded.</small>
 </dialog>
-<dialog id="findBox" aria-label="Find a filter">
-  <form id="findForm" role="search"><input type="search" id="findText" placeholder="Name, color or mood" aria-label="Find a filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="slot" id="findClose" data-i="close" aria-label="Close search"></button></form>
+<dialog id="findBox" aria-labelledby="findTitle">
+  <header><h2 id="findTitle" tabindex="-1" autofocus>Filters</h2><button type="button" class="slot" id="findClose" data-i="close" aria-label="Close"></button></header>
+  <form id="findForm" role="search"><input type="search" id="findText" placeholder="Name, color or mood" aria-label="Find a filter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></form>
+  <div id="findCats" role="group" aria-label="Kind of filter"></div>
   <p id="findNone" role="status" hidden></p>
   <div id="findList"></div>
 </dialog>
@@ -333,12 +359,16 @@
       <div class="set-stack">
         <span class="set-lbl">Default print frame</span>
         <div class="seg" id="setFrame" role="group" aria-label="Default print frame">
-          <button type="button" data-frame="none" aria-pressed="true">Clean</button>
-          <button type="button" data-frame="stamp" aria-pressed="false">Stamp</button>
+          <button type="button" data-frame="none" aria-pressed="true">None</button>
+          <button type="button" data-frame="stamp" aria-pressed="false">Caption</button>
           <button type="button" data-frame="polaroid" aria-pressed="false">Polaroid</button>
           <button type="button" data-frame="film35" aria-pressed="false">35mm</button>
         </div>
       </div>
+    </section>
+    <section class="set-group">
+      <h3>Accessibility</h3>
+      <label class="set-row"><span>High contrast <small>Brighter text, clearer edges and solid buttons</small></span><input type="checkbox" role="switch" class="sw" id="setHigh"></label>
     </section>
     <section class="set-group">
       <h3>App &amp; Updates</h3>
@@ -403,6 +433,6 @@
 </dialog>
 <input type="file" id="packFile" hidden><input type="file" id="clFile" hidden><input type="file" id="edFile" hidden><input type="file" id="edMedia" accept="video/*,image/*" multiple hidden>
 <input type="file" id="file" accept="image/*,video/*" hidden>
-<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="videokit.js"></script><script src="clip.js"></script><script src="editor.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="recreate.js"></script><script src="poses.js"></script><script src="poselab.js"></script><script src="wheel.js"></script><script src="camera.js"></script>
+<script src="effects.js"></script><script src="looks.js"></script><script src="films.js"></script><script src="prints.js"></script><script src="presets.js"></script><script src="packs.js"></script><script src="build-info.js"></script><script src="sfx.js"></script><script src="native.js"></script><script src="app.js"></script><script src="mp4.js"></script><script src="gallery.js"></script><script src="viewer.js"></script><script src="videokit.js"></script><script src="clip.js"></script><script src="editor.js"></script><script src="extras.js"></script><script src="astro.js"></script><script src="updater.js"></script><script src="layout.js"></script><script src="crop.js"></script><script src="recreate.js"></script><script src="poses.js"></script><script src="poselab.js"></script><script src="wheel.js"></script><script src="camera.js"></script><script src="stamp.js"></script>
 </body>
 </html>

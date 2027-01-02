@@ -3,7 +3,7 @@
    Loaded after gallery.js. */
 const vw = { n: -1, cur: null, z: 1, x: 0, y: 0, seq: 0, tapT: 0, cache: new Map(), frame: "" };
 const vEl = $("vPic"), vStage = $("vStage"), isVideo = i => i.type.startsWith("video"), isGif = i => i.type === "image/gif";
-const frameKey = () => wmFrame === "none" ? "" : [wmFrame, $("wmName").value, $("wmLoc").value, $("wmTime").checked, $("wmLook").checked].join("|");
+const frameKey = () => wmFrame === "none" ? "" : [wmFrame, prints.paper, $("wmName").value, $("wmLoc").value, $("wmTime").checked, $("wmLook").checked].join("|");
 
 /* ---------- loading: the one on screen and its neighbours are kept ready, everything else is let go ---------- */
 function vLoad(i) {
@@ -114,7 +114,9 @@ $("vMore").onclick = () => { const c = vw.cur, i = items[vw.n]; if (!c) return; 
   l.push(vBtn("Make a video", "", () => { vSheet(null); c.el.pause?.(); if (!editor.open([() => c.raw])) vNote("Making a video needs a newer browser. Update it, or try Chrome."); }));
   vSheet("more", ...l); };
 $("vBack").onclick = () => { sfx.click(); $("viewer").close(); };
-$("viewer").onclose = () => { vw.seq++; clearTimeout(vw.tapT); vF.clear(); vg = null; vTrim(); vw.cur = null; vEl.replaceChildren(); vSheet(null); vReset(); $("vNote").textContent = ""; $("viewer").classList.remove("bare"); if ($("gal").open) galDraw(); syncVolumeShutter(); };
+$("viewer").onclose = () => { clearTimeout(vw.tapT); vF.clear(); vg = null; $("viewer").classList.remove("bare");
+  if ($("viewer").open) return; // another pix was opened before this ran, and it must stay
+  vw.seq++; vTrim(); vw.cur = null; vEl.replaceChildren(); vSheet(null); vReset(); $("vNote").textContent = ""; if ($("gal").open) galDraw(); syncVolumeShutter(); };
 $("viewer").addEventListener("cancel", e => { if (!$("vSheet").hidden) { e.preventDefault(); vSheet(null); } });
 function galOpen(n) { if (!items[n]) return; if (!$("viewer").open) $("viewer").showModal(); return vShow(n); }
 // the frame may have been changed, or the pix deleted, on the print frame screen

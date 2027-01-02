@@ -20,7 +20,6 @@ import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +45,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         float c, ch, mix, flare;
         float zoom = 1, lens; // zoom: how close the picture should look. lens: the lens zoom of a separate still, 0 for live frames
         float[] crop, lev, adj, a2, a3, p, lookP;
+        float[] stamp, paper;   // the date stamp and the frame color, see prints.js; null for none
         String fx, look, chars; // program ids; fx null means the picture is only cropped and graded
         String[] glow; int glowW, glowH; // small passes drawn before fx, and their size
         boolean tiles;
@@ -88,8 +88,8 @@ final class NativeEngine implements GLSurfaceView.Renderer {
     private SurfaceTexture camera;
     private volatile boolean frameWaiting;
     private volatile Spec spec;
-    private long start, nextDue, proxyAt, dateAt;
-    private final float[] date = new float[3];
+    private long start, nextDue, proxyAt;
+    private static final float[] NO_STAMP = new float[24], NO_PAPER = new float[8];
     private int proxyPbo, proxyW, proxyH;
     private long proxyFence;
     private EGLDisplay encDisplay;
@@ -368,7 +368,7 @@ final class NativeEngine implements GLSurfaceView.Renderer {
         if (s.look != null) {
             from = target(set + ".mid", s.w, s.h, true);
             into(from); bind(0, GLES30.GL_TEXTURE_2D, raw.tex[0]);
-            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f, 0, s.w, s.h);
+            effect(s, s.look, s.lookP, s.w / 100f, s.w / 100f, 0, s.w, s.h, null, null);
             bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
         }
         // the small passes, as in Engine.render(): each sees the picture as src and the pass before it as glow
@@ -376,21 +376,17 @@ final class NativeEngine implements GLSurfaceView.Renderer {
             Target g = target(set + ".glow" + i, s.glowW, s.glowH, true);
             into(g); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
             float k = (float) s.glowW / s.w;
-            effect(s, s.glow[i], null, s.c * k, s.ch * k, 0, s.glowW, s.glowH);
+            effect(s, s.glow[i], null, s.c * k, s.ch * k, 0, s.glowW, s.glowH, null, null);
             bind(6, GLES30.GL_TEXTURE_2D, g.tex[0]); GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
         }
         Target out = target(set + ".out", s.w, s.h, false);
         into(out); bind(0, GLES30.GL_TEXTURE_2D, from.tex[0]);
-        effect(s, s.fx, s.p, s.c, s.ch, s.flare, s.w, s.h);
+        effect(s, s.fx, s.p, s.c, s.ch, s.flare, s.w, s.h, s.stamp, s.paper);
         return out;
     }
 
-    private void effect(Spec s, String id, float[] p, float c, float ch, float flare, int w, int h) {
+    private void effect(Spec s, String id, float[] p, float c, float ch, float flare, int w, int h, float[] stamp, float[] paper) {
         Program g = use(id);
-        if (System.currentTimeMillis() - dateAt > 30000) {
-            Calendar d = Calendar.getInstance(); dateAt = System.currentTimeMillis();
-            date[0] = d.get(Calendar.DAY_OF_MONTH); date[1] = d.get(Calendar.MONTH) + 1; date[2] = d.get(Calendar.YEAR) % 100;
-        }
         String[] names = {"src", s.chars, "blocks", "emoji", "blockLut", "emojiLut"}, slots = {"src", "chars", "blocks", "emoji", "blockLut", "emojiLut"};
         for (int i = 1; i < slots.length; i++) {
             if (at(g, slots[i]) < 0) continue;
@@ -399,7 +395,8 @@ final class NativeEngine implements GLSurfaceView.Renderer {
             bind(i, t[1], t[0]);
         }
         if (p != null) GLES30.glUniform4fv(at(g, "PR"), 8, p, 0);
-        GLES30.glUniform2f(at(g, "R"), w, h); GLES30.glUniform2f(at(g, "C"), c, ch); GLES30.glUniform3fv(at(g, "D"), 1, date, 0);
+        GLES30.glUniform2f(at(g, "R"), w, h); GLES30.glUniform2f(at(g, "C"), c, ch); // set every time, as a program keeps the values of its last use
+        GLES30.glUniform4fv(at(g, "ST"), 6, stamp != null ? stamp : NO_STAMP, 0); GLES30.glUniform4fv(at(g, "PA"), 2, paper != null ? paper : NO_PAPER, 0);
         GLES30.glUniform1f(at(g, "T"), time()); GLES30.glUniform1f(at(g, "F"), 0); GLES30.glUniform1f(at(g, "X"), s.tiles ? 1 : 0); GLES30.glUniform1f(at(g, "M"), s.mix); GLES30.glUniform1f(at(g, "flareAmt"), flare);
         triangle();
     }

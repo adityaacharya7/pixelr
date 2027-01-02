@@ -1,6 +1,6 @@
 # Pixelr
 
-A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and standalone offline Android APK. Snap photos, shoot 4-frame photo booth strips, record video, apply 160+ live WebGL2 filters, and save or share with instant print frames.
+A retro **matte black pocket camera** as a web app and standalone offline Android APK. Snap photos, shoot 4-frame photo booth strips, record video, apply 160+ live WebGL2 filters, and save or share with instant print frames.
 
 - **Live Web / PWA:** [blockbooth.vercel.app](https://blockbooth.vercel.app)
 - **Android APK (Direct Download):** [Latest Release](https://github.com/adityaacharya7/pixelr/releases/latest)
@@ -17,7 +17,11 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **Movable Buttons:** Drag the camera buttons anywhere on a grid, with a reset.
 - **Astro Mode:** Timed long exposures (10 s to 10 min) with focus at infinity, manual ISO and shutter where available, frame stacking, star trails and a red screen. On Android it follows the turning sky, so stars stay sharp for minutes, and removes hot pixels.
 - **Double Exposure, Light Trails & Flare:** Blend two pix, paint with moving lights, and add anamorphic streaks.
-- **Tactile Hardware UI:** Anodized deepslate/gunmetal chassis, stepped pixel bevels, warm amber LCD readouts, custom beveled Pro/Adjust slider, shutter flash, and procedural Web Audio camera sound effects.
+- **Movable Date Stamp:** Drag it anywhere on the picture, or pick one of nine places. Choose its color, size, format and day, turn it sideways, and show it on filters that have one, on every pix, or never.
+- **Frame Colors:** 16 colors and patterns, your own color, or a new one for every pix. Used by the print filters, `Polaroid`, `35mm` and Booth strips.
+- **Filter Sheet:** Every filter with a live picture, search, groups and favorites.
+- **Camera-like UI:** Matte black body, rounded viewfinder, amber accents, round shutter, seven-segment date readout and camera sounds.
+- **Accessibility:** Large touch targets, labels for screen readers, keyboard control, reduced motion, and a High contrast switch.
 - **Telephoto Zoom:** Up to 30× on phones with a telephoto, including Android phones that list it as a separate camera.
 - **6 Camera Modes:** `Pix` and `Video` up front, the rest under `More`. `Pix`, `Booth` (4-shot vertical photo booth strip), `Video` (with pause/resume, instant stop, and pix while recording), `Pro` (live histogram + hardware/software controls), and `Astro`.
 - **Recreate:** Pose like a famous meme or your own picture with it over, beside or above the live camera, then save both side by side. Multi-panel memes are shot one pose at a time.
@@ -25,7 +29,7 @@ A tactile **Y2K pocket digicam × Minecraft deepslate** camera web app and stand
 - **Timeline:** Put several videos and pix together: trim, split, reorder, copy, mute, change speed, fill or fit, pick a shape, undo and redo, and add a song. Up to one minute at up to 1080p, made on the device.
 - **Clip:** Cut a part out of any video in your pix and keep it as a video, a looping GIF or a boomerang. Add music from an audio file or from the sound of another video, choose the part, and set both volumes. Runs on the device, using [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.66.8 (MPL 2.0, unmodified, `mediabunny.js`).
 - **Turn, Straighten & Crop:** Quarter turns, flip, a straighten slider and a draggable frame for any opened pix, always from the original.
-- **Instant Print Frames & Watermark:** Export photos with `Clean`, `Stamp`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
+- **Instant Print Frames & Watermark:** Export photos with no frame, `Caption`, `Polaroid`, or `35mm` film sprocket frames featuring `PIXELR`, the filter used, your name, optional GPS/manual location, and capture timestamp.
 - **Everyday Ergonomics:** `MENU` quick popover, multi-step timer (`3s / 5s / 10s / 15s / 30s`), front-camera Screen Flash, `★ Favs` tab, Random look (`🎲`), double-tap to flip camera, and tap-to-focus vertical exposure drag.
 - **Standalone Offline Android APK (Capacitor):**
   - 100% offline-ready out of the box (all code, fonts, icons, shaders, and SFX bundled inside the APK).

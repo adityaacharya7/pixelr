@@ -29,25 +29,43 @@ function findLooks(text) {
   });
   return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(r => r[2]);
 }
+/* ---------- all filters, in a sheet ---------- */
+let findCat = "All", findRaf = 0; const findEye = new IntersectionObserver(l => { for (const e of l) { const b = e.target; if (!e.isIntersecting) queue = queue.filter(q => q !== b); else if (b.dataset.td !== String(thumbGen) && !queue.includes(b)) queue.push(b); } }, { root: $("findList"), rootMargin: "120px 0px" });
 function openLook(f) {
   $("findBox").close();
   // show it in its own group, even from Favs, so it can be seen in the strip
   if (st.cat === "Favs" && f !== FX[0] && !favs.includes(f.id)) { st.cat = f.cat; choose(f); buildBar(); } else choose(f);
 }
+const about = f => [f === FX[0] ? "The plain camera" : f.cat, f.date && "Date stamp", f.paper && "Frame color", f.wheel && "Any color"].filter(Boolean).join(" · ");
 function drawFound() {
-  const q = $("findText").value, l = findLooks(q);
-  $("findNone").hidden = !!l.length; $("findNone").textContent = `No filter matches “${q.trim()}”. Try a color, a mood or a film.`;
+  const q = $("findText").value, all = findLooks(q), l = q.trim() ? all : all.filter(f => findCat === "All" || (findCat === "Favs" ? favs.includes(f.id) : f.cat === findCat));
+  $("findNone").hidden = !!l.length; $("findNone").textContent = q.trim() ? `No filter matches “${q.trim()}”. Try a color, a mood or a film.` : findCat === "Favs" ? "Tap a star to keep a filter here." : "Your saved presets will be here.";
+  for (const c of $("findCats").children) c.setAttribute("aria-pressed", !q.trim() && c.dataset.cat === findCat);
+  findEye.disconnect(); queue = [];
   $("findList").replaceChildren(...l.map(f => {
-    const b = document.createElement("button"), n = document.createElement("span"), c = document.createElement("small");
-    b.type = "button"; n.textContent = f.name; c.textContent = (favs.includes(f.id) ? "★ " : "") + (f === FX[0] ? "No filter" : f.cat); b.setAttribute("aria-pressed", f === st.fx); b.append(n, c); b.onclick = () => openLook(f); return b;
+    const row = document.createElement("div"), b = document.createElement("button"), c = document.createElement("canvas"), t = document.createElement("span"), n = document.createElement("b"), d = document.createElement("small"), i = document.createElement("i"), s = document.createElement("button");
+    row.className = "find-row"; b.type = s.type = "button"; b.className = "find-use"; b.dataset.fx = f.id; n.textContent = f.name; d.textContent = about(f); t.append(n, d); b.append(c, t, i); b.setAttribute("aria-pressed", f === st.fx); b.onclick = () => openLook(f);
+    const hit = thumbCache.get(f.id); if (hit) { c.width = hit.width; c.height = hit.height; c.getContext("2d").drawImage(hit, 0, 0); b.dataset.td = String(thumbGen); } findEye.observe(b); row.append(b);
+    if (f !== FX[0]) { s.className = "find-fav"; icon(s, "star"); const mark = () => { const on = favs.includes(f.id); s.setAttribute("aria-pressed", on); s.setAttribute("aria-label", (on ? "Remove from favorites: " : "Add to favorites: ") + f.name); }; mark();
+      s.onclick = () => { const at = favs.indexOf(f.id); if (at >= 0) favs.splice(at, 1); else favs.unshift(f.id); keepFavs(); sfx.click(); mark(); syncFavBtn(); }; row.append(s); }
+    return row;
   }));
-  $("findList").scrollTop = 0;
+  const at = !q.trim() && $("findList").querySelector(".find-use[aria-pressed=true]"); if (at) at.scrollIntoView({ block: "center" }); else $("findList").scrollTop = 0;
 }
-$("findBtn").onclick = () => { sfx.click(); $("findText").value = ""; drawFound(); $("findBox").showModal(); $("findText").focus(); syncVolumeShutter(); };
+["All", "Favs", "Mine", ...CATS].forEach(c => { const b = document.createElement("button"); b.type = "button"; b.dataset.cat = c; b.textContent = c === "Favs" ? "★ Favs" : c; b.onclick = () => { sfx.tick(true); findCat = c; $("findText").value = ""; drawFound(); b.scrollIntoView({ inline: "center", block: "nearest" }); }; $("findCats").append(b); });
+// the camera stands still behind the sheet, so its last frame is used for every small picture
+function findTick() { findRaf = 0; if (!$("findBox").open) return; findRaf = requestAnimationFrame(findTick); if (ready() && (queue.length || eng.hasPendingThumb())) try { thumbs(); } catch (e) { console.error(e); queue = []; } }
+function openFind(type) {
+  if (rec || st.trail || snapping) return toast("Finish this one first, or pick a filter below.", 2200); // the picture stands still behind a window, and so would the video
+  sfx.click(); $("findText").value = ""; findCat = "All"; if (ready()) { eng.upload(src()); fed = []; newFrame = true; }
+  $("findBox").showModal(); drawFound(); if (type) $("findText").focus(); syncVolumeShutter(); findTick();
+}
+$("findBtn").onclick = () => openFind(true);
 $("findText").oninput = drawFound;
 $("findForm").onsubmit = e => { e.preventDefault(); const f = $("findText").value.trim() && findLooks($("findText").value)[0]; if (f) openLook(f); };
 $("findClose").onclick = () => { sfx.click(); $("findBox").close(); };
-$("findBox").onclose = () => { syncVolumeShutter(); dirty = true; };
+$("findBox").onclick = e => { if (e.target !== $("findBox")) return; const r = $("findBox").getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) $("findBox").close(); };
+$("findBox").onclose = () => { findEye.disconnect(); queue = []; $("findList").replaceChildren(); if (st.cat === "Favs") buildBar(); syncVolumeShutter(); dirty = true; queueVisibleThumbs(); };
 
 /* ---------- My Presets ---------- */
 function presetNow() {

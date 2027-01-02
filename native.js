@@ -27,7 +27,7 @@ const nat = (() => {
 
   // the same choices Engine.render() makes, written down for the native side
   N.spec = a => {
-    const { W, H, c, ch } = eng.layout(a.fx, a.aspect, a.long, a.cols, a.fixed), plain = a.fx.code === FX[0].code && !a.look && !(a.flare > 0);
+    const { W, H, c, ch } = eng.layout(a.fx, a.aspect, a.long, a.cols, a.fixed), plain = a.fx.code === FX[0].code && !a.look && !(a.flare > 0) && !a.stamp;
     // the crop goes over without zoom: only the native side knows how far the lens had got in each frame
     const z = digital(), q = a.crop, crop = [q[0] - q[2] * (z - 1) / 2, q[1] - q[3] * (z - 1) / 2, q[2] * z, q[3] * z].map(v => +v.toFixed(6));
     const s = { W, H, c, ch, zoom: st.screen === "camera" ? +st.zoom.toFixed(4) : 1, crop, lev: a.lev, adj: a.adj, a2: a.a2, a3: a.a3, mix: a.mix ?? 1, flare: a.flare || 0, fx: null, look: null, chars: null, tiles: !!eng.tiles, rect: [0, 0, W, H] };
@@ -37,7 +37,7 @@ const nat = (() => {
       if (g.hasChars) { eng.atlas(c, ch); s.chars = `chars${c}x${ch}`; texture(s.chars); }
       if (g.hasBlocks) { eng.ensureBlocks(); texture("blocks"); texture("blockLut"); }
       if (g.hasEmoji) { eng.ensureEmoji(); texture("emoji"); texture("emojiLut"); } }
-    s.fx = program(a.fx); s.p = params(a.fx);
+    s.fx = program(a.fx); s.p = params(a.fx); if (a.stamp) s.stamp = prints.stampFor(a.fx, W, H); if (a.paper) s.paper = a.paper;
     if (a.fx.glow) { s.glow = a.fx.glow.map(program); s.glowSize = eng.glowSize(W, H); }
     if (a.look) { s.look = program(a.look); s.lookP = params(a.look); }
     return s;
